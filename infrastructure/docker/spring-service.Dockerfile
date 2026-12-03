@@ -12,6 +12,7 @@ COPY mvnw pom.xml ./
 COPY gateway-service/pom.xml gateway-service/pom.xml
 COPY product-service/pom.xml product-service/pom.xml
 COPY warehouse-service/pom.xml warehouse-service/pom.xml
+COPY inventory-service/pom.xml inventory-service/pom.xml
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -q -B -pl ${SERVICE} -am dependency:go-offline
 
 COPY ${SERVICE}/src ${SERVICE}/src

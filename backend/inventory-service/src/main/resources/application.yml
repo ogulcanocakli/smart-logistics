@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: inventory-service
+  datasource:
+    url: ${INVENTORY_DB_URL:jdbc:postgresql://localhost:5432/inventory_db}
+    username: ${INVENTORY_DB_USER:inventory_user}
+    password: ${INVENTORY_DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # Redis yalnizca cache; yavasladiginda istekleri bekletmemeli.
+      timeout: 500ms
+      connect-timeout: 500ms
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+inventory:
+  cache:
+    # Cache'ten sadece GET /inventory/{warehouseId}/{productId} okunur; karar verirken asla kullanilmaz.
+    ttl: 30s
+
+server:
+  port: ${SERVER_PORT:8083}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Redis opsiyonel cache oldugu icin readiness'i etkilememeli.
+        readiness:
+          include: readinessState,db

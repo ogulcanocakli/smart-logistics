@@ -1440,15 +1440,15 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 2 — Inventory Core
 
-- [ ] Inventory domain modeli.
-- [ ] Stock item.
-- [ ] Stock movement ledger.
-- [ ] Reservation modeli.
-- [ ] Atomik stok rezervasyonu.
-- [ ] Optimistic locking / concurrency.
-- [ ] Redis cache.
-- [ ] Idempotency.
-- [ ] Concurrency integration test.
+- [x] Inventory domain modeli.
+- [x] Stock item.
+- [x] Stock movement ledger.
+- [x] Reservation modeli.
+- [x] Atomik stok rezervasyonu.
+- [x] Optimistic locking / concurrency.
+- [x] Redis cache.
+- [x] Idempotency.
+- [x] Concurrency integration test.
 
 **Kabul kriteri:** Eşzamanlı siparişlerde stok negatif olmamalı ve duplicate rezervasyon oluşmamalı.
 
@@ -1773,7 +1773,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] İlk Gateway route'u çalışıyor.
 - [x] Product API tamamlandı.
 - [x] Warehouse API tamamlandı.
-- [ ] Inventory rezervasyon akışı tamamlandı.
+- [x] Inventory rezervasyon akışı tamamlandı.
 - [ ] Kafka Outbox / Inbox tamamlandı.
 - [ ] Order Saga tamamlandı.
 - [ ] Shipment akışı tamamlandı.
@@ -1785,15 +1785,20 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–1 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 2 — Inventory Core.  
-**Sonraki iş:** Inventory Service: stock item, movement ledger, atomik rezervasyon ve concurrency testi.
+**Mevcut durum:** Milestone 0–2 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 3 — Messaging Foundation.  
+**Sonraki iş:** Event envelope + `shared/event-contracts`, Transactional Outbox/Inbox, Kafka producer/consumer, retry/DLQ.
 
-**Uygulama notları (Milestone 0–1):**
+**Uygulama notları (Milestone 0–2):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
-- Redis, Kafka ve RabbitMQ Compose'da çalışır ancak henüz hiçbir servis tarafından kullanılmaz.
+- Kafka ve RabbitMQ Compose'da çalışır ancak henüz hiçbir servis tarafından kullanılmaz. Redis yalnızca Inventory okuma cache'idir.
+- Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
+  - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
+  - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.
+  - `stock_reservations.expires_at` ve süre aşımı işi henüz yok; `outbox_events`/`processed_events` tabloları Milestone 3'te eklenecek.
+  - Ek endpoint'ler: `GET /inventory/reservations?orderId=`, `GET /inventory/reservations/{id}`, `POST /inventory/orders/{orderId}/reservations/release` (saga compensation için).
 
 ---
 

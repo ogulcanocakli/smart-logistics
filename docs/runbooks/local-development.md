@@ -22,6 +22,7 @@ docker compose ps               # hepsi healthy olmalı
 | Gateway | http://localhost:8080 |
 | Product Swagger UI | http://localhost:8081/swagger-ui.html |
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
+| Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
 | RabbitMQ yönetim | http://localhost:15672 |
 | PostgreSQL | localhost:5432 (yönetici: `.env` → `POSTGRES_USER`) |
 | Kafka (host) | localhost:29092 |
@@ -31,13 +32,14 @@ docker compose ps               # hepsi healthy olmalı
 docker compose up -d postgres redis kafka rabbitmq
 ```
 Servisler varsayılan olarak `localhost:5432` ve `*_db` adlarını kullanır; şifreyi `PRODUCT_DB_PASSWORD` /
-`WAREHOUSE_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+`WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+Inventory ayrıca `REDIS_PASSWORD` kullanır (Redis `localhost:6379`); Redis kapalıysa servis cache'siz çalışır.
 
 ## Build ve test
 ```bash
 cd backend
 ./mvnw verify                   # Testcontainers için Docker çalışıyor olmalı
-./mvnw -pl product-service test
+./mvnw -pl inventory-service test   # eşzamanlılık testleri dahil
 ```
 
 ## Sıfırlama
