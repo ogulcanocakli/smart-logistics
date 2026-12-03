@@ -13,8 +13,12 @@ COPY gateway-service/pom.xml gateway-service/pom.xml
 COPY product-service/pom.xml product-service/pom.xml
 COPY warehouse-service/pom.xml warehouse-service/pom.xml
 COPY inventory-service/pom.xml inventory-service/pom.xml
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -q -B -pl ${SERVICE} -am dependency:go-offline
+COPY shared/event-contracts/pom.xml shared/event-contracts/pom.xml
+COPY shared/observability/pom.xml shared/observability/pom.xml
+COPY shared/messaging/pom.xml shared/messaging/pom.xml
 
+# Paylasilan modullerin kaynaklari ve servisin kaynaklari (BuildKit cache mount ~/.m2'yi build'ler arasi korur).
+COPY shared shared
 COPY ${SERVICE}/src ${SERVICE}/src
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -q -B -pl ${SERVICE} -am -DskipTests package \
  && java -Djarmode=tools -jar ${SERVICE}/target/${SERVICE}-*.jar extract --layers --destination /extracted

@@ -104,6 +104,9 @@ services:
         for t in product.events warehouse.events order.events inventory.events shipment.events; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$$t" --partitions 3 --replication-factor 1
+          # Dead-letter topic: tuketici hata politikasi basarisiz mesajlari <topic>.DLT'ye yazar.
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$t.DLT" --partitions 1 --replication-factor 1
         done
     networks: [smartlogistics]
 
@@ -138,8 +141,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       SERVER_PORT: 8081
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PRODUCT_DB_URL: jdbc:postgresql://postgres:5432/product_db
       PRODUCT_DB_USER: product_user
       PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD}
@@ -163,8 +171,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       SERVER_PORT: 8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       WAREHOUSE_DB_URL: jdbc:postgresql://postgres:5432/warehouse_db
       WAREHOUSE_DB_USER: warehouse_user
       WAREHOUSE_DB_PASSWORD: ${WAREHOUSE_DB_PASSWORD}
@@ -190,8 +203,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       SERVER_PORT: 8083
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INVENTORY_DB_URL: jdbc:postgresql://postgres:5432/inventory_db
       INVENTORY_DB_USER: inventory_user
       INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD}

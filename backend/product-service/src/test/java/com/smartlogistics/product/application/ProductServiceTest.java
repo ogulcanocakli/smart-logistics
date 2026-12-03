@@ -1,6 +1,7 @@
 package com.smartlogistics.product.application;
 
 import com.smartlogistics.product.application.command.ProductCommand;
+import com.smartlogistics.product.application.port.ProductEventPublisher;
 import com.smartlogistics.product.application.service.ProductService;
 import com.smartlogistics.product.domain.exception.CategoryNotFoundException;
 import com.smartlogistics.product.domain.exception.DuplicateBarcodeException;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,13 +35,14 @@ class ProductServiceTest {
 
     @Mock ProductRepository products;
     @Mock CategoryRepository categories;
+    @Mock ProductEventPublisher events;
 
     ProductService service;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-03T12:00:00Z"), ZoneOffset.UTC);
-        service = new ProductService(products, categories, clock);
+        service = new ProductService(products, categories, events, clock);
     }
 
     private static ProductCommand command(UUID categoryId) {
@@ -56,6 +59,7 @@ class ProductServiceTest {
 
         assertThat(created.getSku()).isEqualTo("SKU-1");
         verify(products).save(any());
+        verify(events).productCreated(created);
     }
 
     @Test
@@ -64,6 +68,7 @@ class ProductServiceTest {
 
         assertThatThrownBy(() -> service.create(command(null))).isInstanceOf(DuplicateSkuException.class);
         verify(products, never()).save(any());
+        verifyNoInteractions(events);
     }
 
     @Test

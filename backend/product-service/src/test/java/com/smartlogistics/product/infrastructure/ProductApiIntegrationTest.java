@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Gercek PostgreSQL + Flyway migration ile uctan uca API testi. */
-@SpringBootTest
+@SpringBootTest(properties = "messaging.outbox.relay.enabled=false")
 @AutoConfigureMockMvc
 @Testcontainers
 class ProductApiIntegrationTest {

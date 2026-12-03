@@ -1,6 +1,6 @@
 # ADR-004: Kafka domain event altyapısıdır
 
-**Status:** Accepted (uygulama Milestone 3'te)
+**Status:** Accepted (uygulandı: Milestone 3)
 
 ## Context
 Order → Inventory → Shipment akışı ve Search/Reporting projeksiyonları, servislerin birbirini senkron çağırmadan

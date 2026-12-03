@@ -39,8 +39,17 @@ Inventory ayrıca `REDIS_PASSWORD` kullanır (Redis `localhost:6379`); Redis kap
 ```bash
 cd backend
 ./mvnw verify                   # Testcontainers için Docker çalışıyor olmalı
-./mvnw -pl inventory-service test   # eşzamanlılık testleri dahil
+./mvnw -pl inventory-service -am test   # eşzamanlılık + mesajlaşma testleri dahil (-am: shared modüller)
 ```
+
+## Mesajlaşma
+```bash
+scripts/dlt.sh list                                       # DLT'lerdeki mesajlar
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+  --topic product.events --from-beginning --timeout-ms 4000     # topic'i izle
+```
+Ayrıntı: [`dead-letter-queue.md`](dead-letter-queue.md), event kataloğu: [`../events`](../events/README.md).
+Servisleri IDE'den çalıştırırken Kafka `localhost:29092`'dir (varsayılan); correlation id log desenindedir: `[servis,correlationId]`.
 
 ## Sıfırlama
 ```bash

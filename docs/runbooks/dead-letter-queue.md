@@ -1,0 +1,56 @@
+# Runbook: Dead-letter queue (DLT)
+
+Tüketici bir mesajı işleyemezse (ADR-006) mesaj `<topic>.DLT`'ye taşınır ve tüketici sonraki mesaja geçer.
+DLT'deki her mesaj, orijinal `key`/`value` ile birlikte hata başlıklarını taşır:
+`kafka_dlt-original-topic`, `kafka_dlt-original-partition`, `kafka_dlt-original-offset`,
+`kafka_dlt-exception-fqcn`, `kafka_dlt-exception-message`, `kafka_dlt-exception-stacktrace`.
+
+## DLT'ye ne düşer?
+| Durum | Davranış |
+|---|---|
+| Bozuk JSON, eksik zorunlu alan, payload şekli uyuşmuyor | Yeniden denenmez, doğrudan DLT |
+| Bilinen `eventType`'ın desteklenmeyen `eventVersion`'ı | Yeniden denenmez, doğrudan DLT |
+| Handler istisnası (geçici hata) | Üstel backoff ile 3 yeniden deneme (varsayılan), sonra DLT |
+| Tanınmayan `eventType` | **DLT'ye gitmez**, yok sayılır |
+
+Handler başarısız olursa "işlendi" kaydı da geri alınır; bu yüzden DLT'deki mesaj **yeniden işlenebilir** durumdadır.
+
+## 1) Durumu gör
+```bash
+scripts/dlt.sh list                    # hangi DLT'de kaç mesaj var
+scripts/dlt.sh inspect product.events  # içerik + hata başlıkları (offset'li)
+docker compose logs inventory-service | grep "Dead-lettering"   # ERROR satırı: topic/partition/offset/key
+```
+
+## 2) Teşhis et
+`kafka_dlt-exception-message` nedeni söyler:
+- `not a valid event envelope` / `Payload does not match` → üretici sözleşmeyi bozmuş ya da dışarıdan geçersiz mesaj gelmiş. **Replay anlamsızdır**; üreticiyi düzelt.
+- `Unsupported version N` → tüketici henüz bu sürümü desteklemiyor. Tüketiciyi güncelle, **sonra** replay et.
+- Başka bir istisna (DB erişimi, NPE…) → kök nedeni düzelt (servis düzeltmesi/altyapı), **sonra** replay et.
+
+## 3) Kontrollü replay
+```bash
+scripts/dlt.sh replay product.events                    # DLT'deki tüm mesajlar
+scripts/dlt.sh replay product.events --from-offset 12   # belirli offset'ten itibaren
+```
+- Mesajlar aynı `key` ile orijinal topic'e geri yazılır (aggregate sırası korunur).
+- Replay **idempotenttir**: daha önce işlenmiş bir `eventId` inbox tarafından elenir; yanlışlıkla iki kez replay etmek zarar vermez.
+- Sorun giderilmediyse mesaj yeniden DLT'ye düşer (DLT'ye yeni bir kopya eklenir). Araç, replay'e başlamadan önce DLT'yi **snapshot'lar**; bu yüzden yeniden düşen mesajlar aynı çalıştırmada tekrar replay edilmez (replay döngüsü/fırtınası oluşmaz). 100'den fazla mesaj için `--yes` gerekir.
+- Kafka DLT'den mesaj silmez; tekrarlı replay'i önlemek için `--from-offset` kullan.
+
+## 4) Doğrula
+```bash
+scripts/dlt.sh list
+docker compose exec postgres psql -U "$POSTGRES_USER" -d inventory_db \
+  -c "select event_type, count(*) from processed_events group by 1"
+```
+
+## Outbox birikmesi (üretici tarafı)
+Kafka erişilemezse event'ler `outbox_events`'te `published_at IS NULL` olarak birikir ve broker dönünce otomatik gider.
+```sql
+-- bekleyenler ve en çok denenenler
+select count(*) from outbox_events where published_at is null;
+select event_type, aggregate_id, attempt_count, last_error
+  from outbox_events where published_at is null order by attempt_count desc limit 10;
+```
+Bir satır çok sayıda denemeye rağmen yayınlanamıyorsa (`last_error`'a bak; örn. mesaj boyutu) kendi aggregate'inin sonraki event'lerini bekletir.

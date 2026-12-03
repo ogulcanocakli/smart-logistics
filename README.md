@@ -3,7 +3,7 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–2** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–3** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
@@ -23,6 +23,10 @@ flowchart LR
     GW --> IV[Inventory Service]
     IV --> PG3[(inventory_db)]
     IV -. okuma cache .-> RD[(Redis)]
+    PR -. event .-> K[(Kafka)]
+    WH -. event .-> K
+    IV -. event .-> K
+    K -. product/warehouse event .-> IV
 ```
 Her servis kendi PostgreSQL database'ine ve kullanıcısına sahiptir (database-per-service).
 Ayrıntı: [`docs/architecture/overview.md`](docs/architecture/overview.md) ·
@@ -58,9 +62,20 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 
 Listeler `page`, `size`, `sort` (`createdAt,desc`) ve `q` aramasını destekler. Hatalar RFC 9457 Problem Details döner.
 
+## Event'ler
+Servisler domain event'lerini **Transactional Outbox** ile Kafka'ya yayınlar; tüketiciler **inbox** ile idempotenttir, hatalı
+mesajlar `<topic>.DLT`'ye düşer. Event kataloğu ve sürümleme: [`docs/events`](docs/events/README.md) ·
+Karar: [ADR-006](docs/adr/006-transactional-outbox-and-inbox.md) · DLT işletimi:
+[`docs/runbooks/dead-letter-queue.md`](docs/runbooks/dead-letter-queue.md)
+```bash
+scripts/dlt.sh list                       # DLT'lerdeki mesaj sayıları
+scripts/dlt.sh inspect product.events     # hata başlıklarıyla birlikte incele
+scripts/dlt.sh replay product.events      # kontrollü replay
+```
+
 ## Test
 ```bash
-cd backend && ./mvnw verify       # Testcontainers: Docker çalışıyor olmalı
+cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): Docker çalışıyor olmalı
 ```
 
 ## Yol haritası
@@ -69,8 +84,8 @@ cd backend && ./mvnw verify       # Testcontainers: Docker çalışıyor olmalı
 | 0 — Project Foundation | ✅ (GitHub repository ve LICENSE hariç) |
 | 1 — Local Infrastructure & First Services | ✅ |
 | 2 — Inventory Core | ✅ |
-| 3 — Messaging Foundation (Outbox/Inbox) | ⏳ sıradaki |
-| 4 — Order & Saga | ⏳ |
+| 3 — Messaging Foundation (Outbox/Inbox) | ✅ |
+| 4 — Order & Saga | ⏳ sıradaki |
 | 5 — Shipment | ⏳ |
 | 6 — Identity & Notifications | ⏳ |
 | 7 — Search & Reporting | ⏳ |
@@ -79,7 +94,7 @@ cd backend && ./mvnw verify       # Testcontainers: Docker çalışıyor olmalı
 
 ## Bilinen kısıtlar
 - Kimlik doğrulama/yetkilendirme henüz yok (Milestone 6); API'ler korumasızdır, yalnızca yerel kullanım içindir.
-- Kafka ve RabbitMQ Compose'da çalışır fakat henüz hiçbir servis tarafından kullanılmaz; Redis yalnızca Inventory okuma cache'i.
-- Inventory, ürün/depo kimliklerini Product/Warehouse servislerine karşı doğrulamaz (bkz. mimari özet).
-- Servisler henüz event yayınlamaz (Transactional Outbox: Milestone 3).
+- RabbitMQ Compose'da çalışır fakat henüz kullanılmaz (Milestone 6); Redis yalnızca Inventory okuma cache'i.
+- Inventory, ürün/depo kimliklerini henüz doğrulamada kullanmaz; referans tablolarını event'lerden besler (bkz. mimari özet).
+- Mesajlaşma at-least-once'tır (exactly-once değil); izleme/metrik ve alarmlar Milestone 9'da.
 - CI pipeline Milestone 9'da eklenecek.

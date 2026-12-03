@@ -2,6 +2,7 @@ package com.smartlogistics.warehouse.application.service;
 
 import com.smartlogistics.warehouse.application.command.LocationCommand;
 import com.smartlogistics.warehouse.application.command.WarehouseCommand;
+import com.smartlogistics.warehouse.application.port.WarehouseEventPublisher;
 import com.smartlogistics.warehouse.domain.exception.DuplicateLocationCodeException;
 import com.smartlogistics.warehouse.domain.exception.DuplicateWarehouseCodeException;
 import com.smartlogistics.warehouse.domain.exception.WarehouseNotFoundException;
@@ -29,11 +30,14 @@ public class WarehouseService {
 
     private final WarehouseRepository warehouses;
     private final WarehouseLocationRepository locations;
+    private final WarehouseEventPublisher events;
     private final Clock clock;
 
-    public WarehouseService(WarehouseRepository warehouses, WarehouseLocationRepository locations, Clock clock) {
+    public WarehouseService(WarehouseRepository warehouses, WarehouseLocationRepository locations,
+                            WarehouseEventPublisher events, Clock clock) {
         this.warehouses = warehouses;
         this.locations = locations;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -45,6 +49,7 @@ public class WarehouseService {
             throw new DuplicateWarehouseCodeException(warehouse.getCode());
         }
         Warehouse saved = warehouses.save(warehouse);
+        events.warehouseCreated(saved);
         log.info("Warehouse created id={} code={}", saved.getId(), saved.getCode());
         return saved;
     }
@@ -58,6 +63,7 @@ public class WarehouseService {
             throw new DuplicateWarehouseCodeException(warehouse.getCode());
         }
         Warehouse saved = warehouses.save(warehouse);
+        events.warehouseUpdated(saved);
         log.info("Warehouse updated id={} status={}", id, saved.getStatus());
         return saved;
     }

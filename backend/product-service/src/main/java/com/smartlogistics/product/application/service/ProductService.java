@@ -1,6 +1,7 @@
 package com.smartlogistics.product.application.service;
 
 import com.smartlogistics.product.application.command.ProductCommand;
+import com.smartlogistics.product.application.port.ProductEventPublisher;
 import com.smartlogistics.product.domain.exception.CategoryNotFoundException;
 import com.smartlogistics.product.domain.exception.DuplicateBarcodeException;
 import com.smartlogistics.product.domain.exception.DuplicateSkuException;
@@ -26,11 +27,14 @@ public class ProductService {
 
     private final ProductRepository products;
     private final CategoryRepository categories;
+    private final ProductEventPublisher events;
     private final Clock clock;
 
-    public ProductService(ProductRepository products, CategoryRepository categories, Clock clock) {
+    public ProductService(ProductRepository products, CategoryRepository categories,
+                          ProductEventPublisher events, Clock clock) {
         this.products = products;
         this.categories = categories;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -46,6 +50,7 @@ public class ProductService {
             throw new DuplicateBarcodeException(product.getBarcode());
         }
         Product saved = products.save(product);
+        events.productCreated(saved);
         log.info("Product created id={} sku={}", saved.getId(), saved.getSku());
         return saved;
     }
@@ -53,6 +58,7 @@ public class ProductService {
     @Transactional
     public Product update(UUID id, ProductCommand cmd) {
         Product product = get(id);
+        boolean wasActive = product.isActive();
         product.update(cmd.sku(), cmd.barcode(), cmd.name(), cmd.description(),
                 cmd.categoryId(), cmd.unit(), cmd.active(), Instant.now(clock));
         ensureCategoryExists(product.getCategoryId());
@@ -63,6 +69,10 @@ public class ProductService {
             throw new DuplicateBarcodeException(product.getBarcode());
         }
         Product saved = products.save(product);
+        events.productUpdated(saved);
+        if (wasActive && !saved.isActive()) {
+            events.productDeactivated(saved);
+        }
         log.info("Product updated id={}", id);
         return saved;
     }
@@ -72,7 +82,8 @@ public class ProductService {
     public void deactivate(UUID id) {
         Product product = get(id);
         if (product.deactivate(Instant.now(clock))) {
-            products.save(product);
+            Product saved = products.save(product);
+            events.productDeactivated(saved);
             log.info("Product deactivated id={}", id);
         }
     }

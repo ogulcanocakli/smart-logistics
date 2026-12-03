@@ -1,6 +1,7 @@
 package com.smartlogistics.inventory.application.service;
 
 import com.smartlogistics.inventory.application.command.AdjustStockCommand;
+import com.smartlogistics.inventory.application.port.InventoryEventPublisher;
 import com.smartlogistics.inventory.application.port.StockCache;
 import com.smartlogistics.inventory.domain.exception.IdempotencyConflictException;
 import com.smartlogistics.inventory.domain.exception.InsufficientStockException;
@@ -34,14 +35,16 @@ public class StockService {
     private final StockRepository stock;
     private final StockMovementRepository movements;
     private final StockCache cache;
+    private final InventoryEventPublisher events;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public StockService(StockRepository stock, StockMovementRepository movements, StockCache cache,
-                        PlatformTransactionManager txManager, Clock clock) {
+                        InventoryEventPublisher events, PlatformTransactionManager txManager, Clock clock) {
         this.stock = stock;
         this.movements = movements;
         this.cache = cache;
+        this.events = events;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
     }
@@ -89,6 +92,7 @@ public class StockService {
                         stock.find(warehouseId, productId).map(StockItem::availableQuantity)
                                 .orElse(BigDecimal.ZERO)));
 
+        events.stockAdjusted(movement, updated);
         TransactionHooks.afterCommit(() -> cache.evict(warehouseId, productId));
         log.info("Stock adjusted warehouse={} product={} type={} delta={} onHand={}", warehouseId, productId,
                 adjustment.type(), delta, updated.onHandQuantity());

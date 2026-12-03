@@ -1454,16 +1454,16 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 3 — Messaging Foundation
 
-- [ ] Event envelope.
-- [ ] Event contract versioning.
-- [ ] Kafka producer / consumer.
-- [ ] Outbox table.
-- [ ] Outbox publisher.
-- [ ] Inbox / processed event.
-- [ ] Retry.
-- [ ] DLQ.
-- [ ] Correlation ID.
-- [ ] Messaging integration tests.
+- [x] Event envelope.
+- [x] Event contract versioning.
+- [x] Kafka producer / consumer.
+- [x] Outbox table.
+- [x] Outbox publisher.
+- [x] Inbox / processed event.
+- [x] Retry.
+- [x] DLQ.
+- [x] Correlation ID.
+- [x] Messaging integration tests.
 
 **Kabul kriteri:** DB ve event publish arasındaki hata senaryolarında event kaybolmamalı; duplicate event iş etkisini tekrarlamamalı.
 
@@ -1774,7 +1774,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Product API tamamlandı.
 - [x] Warehouse API tamamlandı.
 - [x] Inventory rezervasyon akışı tamamlandı.
-- [ ] Kafka Outbox / Inbox tamamlandı.
+- [x] Kafka Outbox / Inbox tamamlandı.
 - [ ] Order Saga tamamlandı.
 - [ ] Shipment akışı tamamlandı.
 - [ ] Identity ve authorization tamamlandı.
@@ -1785,15 +1785,20 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–2 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 3 — Messaging Foundation.  
-**Sonraki iş:** Event envelope + `shared/event-contracts`, Transactional Outbox/Inbox, Kafka producer/consumer, retry/DLQ.
+**Mevcut durum:** Milestone 0–3 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 4 — Order & Saga.  
+**Sonraki iş:** Order Service (domain, state machine, API), `OrderCreated` → Inventory rezervasyon akışı, saga orchestration ve compensation.
 
-**Uygulama notları (Milestone 0–2):**
+**Uygulama notları (Milestone 0–3):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
-- Kafka ve RabbitMQ Compose'da çalışır ancak henüz hiçbir servis tarafından kullanılmaz. Redis yalnızca Inventory okuma cache'idir.
+- RabbitMQ Compose'da çalışır ancak henüz kullanılmaz (Milestone 6). Redis yalnızca Inventory okuma cache'idir.
+- Messaging (Milestone 3): `backend/shared/{event-contracts,observability,messaging}` modülleri (ADR-013). Outbox/Inbox/DLT için ADR-006.
+  Sapmalar/eklemeler: `outbox_events` blueprint alanlarına ek olarak `seq, topic, event_version, correlation_id, next_attempt_at, last_error`
+  içerir; `processed_events` anahtarı `(event_id, consumer)`; `WarehouseUpdated` event'i eklendi; `InventoryReservationFailed` Milestone 4'e bırakıldı.
+  Inventory, Product/Warehouse event'lerini `product_refs` / `warehouse_refs` tablolarına yansıtır (henüz doğrulamada kullanılmıyor).
+  Çalıştırma: Maven'de shared modüller için `-am` kullanın (`./mvnw -pl inventory-service -am test`).
 - Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
   - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.

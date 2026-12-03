@@ -1,6 +1,7 @@
 package com.smartlogistics.inventory.application.service;
 
 import com.smartlogistics.inventory.application.command.ReserveStockCommand;
+import com.smartlogistics.inventory.application.port.InventoryEventPublisher;
 import com.smartlogistics.inventory.application.port.StockCache;
 import com.smartlogistics.inventory.domain.exception.InsufficientStockException;
 import com.smartlogistics.inventory.domain.exception.ReservationConflictException;
@@ -41,16 +42,18 @@ public class ReservationService {
     private final StockMovementRepository movements;
     private final StockReservationRepository reservations;
     private final StockCache cache;
+    private final InventoryEventPublisher events;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public ReservationService(StockRepository stock, StockMovementRepository movements,
                               StockReservationRepository reservations, StockCache cache,
-                              PlatformTransactionManager txManager, Clock clock) {
+                              InventoryEventPublisher events, PlatformTransactionManager txManager, Clock clock) {
         this.stock = stock;
         this.movements = movements;
         this.reservations = reservations;
         this.cache = cache;
+        this.events = events;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
     }
@@ -93,6 +96,7 @@ public class ReservationService {
             created.add(reservation);
             TransactionHooks.afterCommit(() -> cache.evict(cmd.warehouseId(), productId));
         }
+        events.inventoryReserved(cmd.orderId(), cmd.warehouseId(), created);
         log.info("Stock reserved order={} warehouse={} lines={}", cmd.orderId(), cmd.warehouseId(), created.size());
         return new ReservationResult(created, false);
     }
@@ -116,12 +120,14 @@ public class ReservationService {
 
     /** Tek rezervasyon satirini serbest birakir (idempotent: zaten RELEASED ise degisiklik yapmaz). */
     public StockReservation release(UUID reservationId) {
-        StockReservation result = tx.execute(status -> {
+        return tx.execute(status -> {
             StockReservation reservation = reservations.findById(reservationId)
                     .orElseThrow(() -> new ReservationNotFoundException(reservationId));
-            return releaseLine(reservation, Instant.now(clock));
+            List<StockReservation> released = new ArrayList<>();
+            StockReservation result = releaseLine(reservation, Instant.now(clock), released);
+            events.inventoryReleased(released);
+            return result;
         });
-        return result;
     }
 
     /** Saga compensation icin: bir siparisin tum ACTIVE rezervasyonlarini serbest birakir. Rezervasyon yoksa bos doner. */
@@ -132,9 +138,11 @@ public class ReservationService {
             lines.sort(Comparator.comparing(StockReservation::warehouseId)
                     .thenComparing(StockReservation::productId));
             List<StockReservation> result = new ArrayList<>();
+            List<StockReservation> released = new ArrayList<>();
             for (StockReservation line : lines) {
-                result.add(releaseLine(line, now));
+                result.add(releaseLine(line, now, released));
             }
+            events.inventoryReleased(released);
             return result;
         });
     }
@@ -147,7 +155,8 @@ public class ReservationService {
         return reservations.findById(reservationId).orElseThrow(() -> new ReservationNotFoundException(reservationId));
     }
 
-    private StockReservation releaseLine(StockReservation reservation, Instant now) {
+    /** @param released bu cagrida gercekten serbest birakilan satirlar eklenir (idempotent no-op'lar eklenmez). */
+    private StockReservation releaseLine(StockReservation reservation, Instant now, List<StockReservation> released) {
         if (reservation.status() == ReservationStatus.CONSUMED) {
             throw new ReservationConflictException("Reservation " + reservation.id()
                     + " is already consumed and cannot be released");
@@ -164,6 +173,9 @@ public class ReservationService {
                     reservation.quantity(), reservation.orderId(), now));
             TransactionHooks.afterCommit(() -> cache.evict(reservation.warehouseId(), reservation.productId()));
             log.info("Reservation released id={} order={}", reservation.id(), reservation.orderId());
+            StockReservation updated = reservations.findById(reservation.id()).orElseThrow();
+            released.add(updated);
+            return updated;
         }
         return reservations.findById(reservation.id()).orElseThrow();
     }

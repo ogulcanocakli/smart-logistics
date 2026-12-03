@@ -62,4 +62,38 @@ curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":10' && p
 curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH&productId=$PROD" | grep -q '"totalElements":3' \
   && pass "ledger has IN + RESERVATION + RELEASE" || fail "ledger"
 
+# ---- Events (Milestone 3): Outbox -> Kafka -> Inventory referans modeli ----
+if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
+  echo "Event flow (needs the Docker Compose stack in the current directory):"
+  # Product Service'in outbox'tan yayinladigi ProductCreated event'i Kafka'da gorunmeli.
+  for i in $(seq 1 20); do
+    EVENTS=$(docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+      --topic product.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -E "\"sku\": ?\"SMK-$SUFFIX\"" || true)
+    [ -n "$EVENTS" ] && break; sleep 1
+  done
+  echo "$EVENTS" | grep -qE '"eventType": ?"ProductCreated"' && pass "ProductCreated published to product.events (outbox -> Kafka)" \
+    || fail "ProductCreated not found on product.events"
+  echo "$EVENTS" | grep -qE '"eventType": ?"ProductUpdated"' && pass "ProductUpdated published" || fail "ProductUpdated missing"
+  echo "$EVENTS" | grep -qE '"producer": ?"product-service"' && pass "envelope carries producer + correlationId" || fail "envelope"
+
+  # Inventory bu event'i tuketip yerel referans tablosuna yazmali (inbox).
+  . ./.env
+  for i in $(seq 1 20); do
+    NAME=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d inventory_db -Atc \
+      "select name from product_refs where product_id = '$PROD'" 2>/dev/null || true)
+    [ "$NAME" = "Smoke Product v2" ] && break; sleep 1
+  done
+  [ "$NAME" = "Smoke Product v2" ] && pass "Inventory consumed product events -> product_refs ('$NAME')" \
+    || fail "Inventory product_refs not updated (got '$NAME')"
+  WH_REF=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d inventory_db -Atc \
+    "select code from warehouse_refs where warehouse_id = '$WH'" 2>/dev/null || true)
+  [ "$WH_REF" = "SMK-WH-$SUFFIX" ] && pass "Inventory consumed warehouse events -> warehouse_refs" || fail "warehouse_refs ($WH_REF)"
+  curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH" >/dev/null && \
+  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+    --topic inventory.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"orderId\": ?\"$ORDER\"" \
+    && pass "InventoryReserved/Released published to inventory.events" || fail "inventory.events missing order events"
+else
+  echo "(skipping event checks: Docker Compose stack not found in current directory)"
+fi
+
 echo "All checks passed."
