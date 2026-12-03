@@ -62,6 +62,50 @@ curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":10' && p
 curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH&productId=$PROD" | grep -q '"totalElements":3' \
   && pass "ledger has IN + RESERVATION + RELEASE" || fail "ledger"
 
+# ---- Order saga (Milestone 4): Order -> Kafka -> Inventory -> Kafka -> Order ----
+# Bu noktada stok: 10 (rezervasyon testi serbest birakti). Saga sonuclari asenkrondur; durum yoklanir.
+wait_status() {  # $1 orderId  $2 beklenen durum  $3 saniye
+  for i in $(seq 1 "${3:-30}"); do
+    st=$(curl -sf "$G/api/v1/orders/$1" | sed -n 's/.*"status":"\([A-Z_]*\)".*/\1/p' | head -1)
+    [ "$st" = "$2" ] && return 0; sleep 1
+  done
+  echo "    (last status: $st)"; return 1
+}
+STORE=$(curl -sf -X POST "$G/api/v1/stores" -H 'Content-Type: application/json' \
+  -d "{\"code\":\"SMK-ST-$SUFFIX\",\"name\":\"Smoke Store\",\"city\":\"Istanbul\"}" | id_of)
+[ -n "$STORE" ] && pass "store created" || fail "store create"
+order_body() { echo "{\"storeId\":\"$STORE\",\"warehouseId\":\"$WH\",\"items\":[{\"productId\":\"$PROD\",\"quantity\":$1,\"unit\":\"PIECE\"}]}"; }
+
+# 1) basarili akis: 6 adet -> CONFIRMED, stok rezerve
+RESP=$(curl -s -w '\n%{http_code}' -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: smoke-order-$SUFFIX" -d "$(order_body 6)")
+ORD1=$(echo "$RESP" | head -1 | id_of); [ "$(echo "$RESP" | tail -1)" = 202 ] && [ -n "$ORD1" ] \
+  && pass "order accepted (202, RESERVING_STOCK)" || fail "order create ($RESP)"
+wait_status "$ORD1" CONFIRMED 30 && pass "saga: stock reserved -> order CONFIRMED" || fail "order not confirmed"
+curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":4' && pass "inventory: 6 reserved, 4 available" \
+  || fail "inventory after order"
+
+# 2) idempotent olusturma: ayni Idempotency-Key ayni siparisi doner
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: smoke-order-$SUFFIX" -d "$(order_body 6)")
+[ "$CODE" = 200 ] && pass "same Idempotency-Key -> 200 (no second order)" || fail "order idempotency (got $CODE)"
+
+# 3) is kurali basarisizligi: kalan stok 4, istenen 6 -> FAILED (INSUFFICIENT_STOCK), compensation yok
+ORD2=$(curl -sf -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' -d "$(order_body 6)" | id_of)
+wait_status "$ORD2" FAILED 30 && pass "saga: insufficient stock -> order FAILED" || fail "order not failed"
+curl -sf "$G/api/v1/orders/$ORD2/status" | grep -q '"failureReason":"INSUFFICIENT_STOCK"' && pass "failure reason INSUFFICIENT_STOCK recorded" \
+  || fail "failure reason"
+curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":4' && pass "failed order reserved nothing" || fail "stock after failed order"
+[ "$(status -X POST "$G/api/v1/orders/$ORD2/cancel")" = 409 ] && pass "cancelling a FAILED order -> 409" || fail "cancel failed order"
+
+# 4) iptal + compensation: stok serbest birakilir, siparis CANCELLED
+[ "$(status -X POST "$G/api/v1/orders/$ORD1/cancel" -H 'Content-Type: application/json' -d '{"reason":"smoke test"}')" = 202 ] \
+  && pass "cancel accepted (202)" || fail "cancel"
+wait_status "$ORD1" CANCELLED 30 && pass "saga compensation: stock released -> order CANCELLED" || fail "order not cancelled"
+curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":10' && pass "inventory: stock back to 10" || fail "stock after cancel"
+curl -sf "$G/api/v1/orders/$ORD1/status" | grep -q '"to":"CANCELLATION_PENDING"' && pass "status history records the compensation" \
+  || fail "status history"
+
 # ---- Events (Milestone 3): Outbox -> Kafka -> Inventory referans modeli ----
 if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   echo "Event flow (needs the Docker Compose stack in the current directory):"
@@ -88,6 +132,9 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   WH_REF=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d inventory_db -Atc \
     "select code from warehouse_refs where warehouse_id = '$WH'" 2>/dev/null || true)
   [ "$WH_REF" = "SMK-WH-$SUFFIX" ] && pass "Inventory consumed warehouse events -> warehouse_refs" || fail "warehouse_refs ($WH_REF)"
+  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+    --topic order.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"eventType\": ?\"OrderCancelled\".*$ORD1|$ORD1.*\"eventType\": ?\"OrderCancelled\"" \
+    && pass "OrderCreated/Confirmed/Cancelled published to order.events" || fail "order.events missing order events"
   curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH" >/dev/null && \
   docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
     --topic inventory.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"orderId\": ?\"$ORDER\"" \

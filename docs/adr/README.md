@@ -10,7 +10,7 @@ Her ADR: **Context · Decision · Alternatives considered · Consequences · Sta
 | [004](004-kafka-domain-events.md) | Kafka'nın domain event altyapısı olması | Accepted |
 | [005](005-rabbitmq-background-tasks.md) | RabbitMQ'nun background task altyapısı olması | Accepted (uygulama: Milestone 6) |
 | [006](006-transactional-outbox-and-inbox.md) | Transactional Outbox, Inbox ve mesajlaşma güvenilirliği | Accepted |
-| 007 | Saga orchestration | Planlandı (Milestone 4) |
+| [007](007-saga-orchestration.md) | Saga orchestration | Accepted |
 | [008](008-inventory-concurrency-control.md) | Inventory concurrency kontrolü | Accepted |
 | 009 | PostgreSQL ve MongoDB veri sınırları | Planlandı (Milestone 5) |
 | 010 | JWT / identity yaklaşımı | Planlandı (Milestone 6) |

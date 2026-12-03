@@ -3,7 +3,7 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–3** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–4** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
@@ -21,9 +21,13 @@ flowchart LR
     PR --> PG1[(product_db)]
     WH --> PG2[(warehouse_db)]
     GW --> IV[Inventory Service]
+    GW --> OR[Order Service]
+    OR --> PG4[(order_db)]
+    OR -. OrderCreated .-> K[(Kafka)]
+    K -. InventoryReserved/Failed .-> OR
     IV --> PG3[(inventory_db)]
     IV -. okuma cache .-> RD[(Redis)]
-    PR -. event .-> K[(Kafka)]
+    PR -. event .-> K
     WH -. event .-> K
     IV -. event .-> K
     K -. product/warehouse event .-> IV
@@ -47,6 +51,7 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 | Product Swagger UI | http://localhost:8081/swagger-ui.html |
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
+| Order Swagger UI | http://localhost:8084/swagger-ui.html |
 | RabbitMQ yönetim | http://localhost:15672 |
 
 ## API (Gateway üzerinden)
@@ -59,8 +64,23 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 - `POST /api/v1/inventory/reservations` (siparişin tüm kalemleri ya hep ya hiç; `orderId` idempotency anahtarı)
 - `POST /api/v1/inventory/reservations/{id}/release`, `POST /api/v1/inventory/orders/{orderId}/reservations/release`
 - `GET /api/v1/inventory/movements` (stok hareket defteri)
+- `POST /api/v1/orders` (`202 Accepted`, saga başlar; `Idempotency-Key` desteklenir), `GET /api/v1/orders`, `GET /api/v1/orders/{id}`
+- `GET /api/v1/orders/{id}/status` (durum, saga adımı, geçiş geçmişi), `POST /api/v1/orders/{id}/cancel`
+- `POST /api/v1/orders/{id}/prepare`, `POST /api/v1/orders/{id}/ready` (depo operatörü adımları)
+- `GET/POST /api/v1/stores` (siparişi veren mağazalar)
 
 Listeler `page`, `size`, `sort` (`createdAt,desc`) ve `q` aramasını destekler. Hatalar RFC 9457 Problem Details döner.
+
+## Sipariş akışı (Saga)
+Order Service süreci yönetir: sipariş → stok rezervasyonu → `CONFIRMED`, yetersiz stokta `FAILED`, iptalde stok serbest bırakma
+(compensation) → `CANCELLED`. Cevap vermeyen servisler zaman aşımıyla kurtarılır. Diyagramlar:
+[`docs/architecture/order-saga.md`](docs/architecture/order-saga.md) · Karar: [ADR-007](docs/adr/007-saga-orchestration.md)
+```bash
+# örnek (gateway üzerinden): sipariş ver, sonucu izle
+curl -X POST localhost:8080/api/v1/orders -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' \
+  -d '{"storeId":"<store>","warehouseId":"<warehouse>","items":[{"productId":"<product>","quantity":6,"unit":"PIECE"}]}'
+curl localhost:8080/api/v1/orders/<id>/status
+```
 
 ## Event'ler
 Servisler domain event'lerini **Transactional Outbox** ile Kafka'ya yayınlar; tüketiciler **inbox** ile idempotenttir, hatalı
@@ -85,8 +105,8 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 1 — Local Infrastructure & First Services | ✅ |
 | 2 — Inventory Core | ✅ |
 | 3 — Messaging Foundation (Outbox/Inbox) | ✅ |
-| 4 — Order & Saga | ⏳ sıradaki |
-| 5 — Shipment | ⏳ |
+| 4 — Order & Saga | ✅ |
+| 5 — Shipment | ⏳ sıradaki |
 | 6 — Identity & Notifications | ⏳ |
 | 7 — Search & Reporting | ⏳ |
 | 8 — Angular Dashboard | ⏳ |
@@ -96,5 +116,6 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 - Kimlik doğrulama/yetkilendirme henüz yok (Milestone 6); API'ler korumasızdır, yalnızca yerel kullanım içindir.
 - RabbitMQ Compose'da çalışır fakat henüz kullanılmaz (Milestone 6); Redis yalnızca Inventory okuma cache'i.
 - Inventory, ürün/depo kimliklerini henüz doğrulamada kullanmaz; referans tablolarını event'lerden besler (bkz. mimari özet).
+- Saga şu an stok rezervasyonu ve iptali kapsar; sevkiyat adımları Milestone 5'te. Depo seçimi istemcidedir (depo eşleştirme yok).
 - Mesajlaşma at-least-once'tır (exactly-once değil); izleme/metrik ve alarmlar Milestone 9'da.
 - CI pipeline Milestone 9'da eklenecek.

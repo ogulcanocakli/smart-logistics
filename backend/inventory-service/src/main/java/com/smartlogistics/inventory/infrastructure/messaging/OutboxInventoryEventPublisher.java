@@ -10,6 +10,7 @@ import com.smartlogistics.inventory.domain.model.StockMovement;
 import com.smartlogistics.inventory.domain.model.StockReservation;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,22 @@ class OutboxInventoryEventPublisher implements InventoryEventPublisher {
                     EventTypes.INVENTORY_RELEASED, EventTypes.V1,
                     new InventoryEvents.InventoryReleased(first.orderId(), first.warehouseId(), items(lines)));
         });
+    }
+
+    @Override
+    public void inventoryReleaseAcknowledged(UUID orderId) {
+        outbox.publish(Topics.INVENTORY_EVENTS, "StockReservation", orderId.toString(),
+                EventTypes.INVENTORY_RELEASED, EventTypes.V1,
+                new InventoryEvents.InventoryReleased(orderId, null, List.of()));
+    }
+
+    @Override
+    public void inventoryReservationFailed(UUID orderId, UUID warehouseId, String reason, UUID productId,
+                                           BigDecimal requested, BigDecimal available) {
+        outbox.publish(Topics.INVENTORY_EVENTS, "StockReservation", orderId.toString(),
+                EventTypes.INVENTORY_RESERVATION_FAILED, EventTypes.V1,
+                new InventoryEvents.InventoryReservationFailed(orderId, warehouseId, reason, productId, requested,
+                        available));
     }
 
     private static List<InventoryEvents.Item> items(List<StockReservation> reservations) {

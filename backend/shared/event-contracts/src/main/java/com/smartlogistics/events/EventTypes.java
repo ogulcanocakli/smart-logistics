@@ -16,6 +16,13 @@ public final class EventTypes {
     public static final String STOCK_ADJUSTED = "StockAdjusted";
     public static final String INVENTORY_RESERVED = "InventoryReserved";
     public static final String INVENTORY_RELEASED = "InventoryReleased";
+    public static final String INVENTORY_RESERVATION_FAILED = "InventoryReservationFailed";
+
+    public static final String ORDER_CREATED = "OrderCreated";
+    public static final String ORDER_CONFIRMED = "OrderConfirmed";
+    public static final String ORDER_FAILED = "OrderFailed";
+    public static final String ORDER_CANCELLATION_REQUESTED = "OrderCancellationRequested";
+    public static final String ORDER_CANCELLED = "OrderCancelled";
 
     private EventTypes() {
     }

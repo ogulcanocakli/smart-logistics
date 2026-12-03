@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -43,6 +44,7 @@ public class ReservationService {
     private final StockReservationRepository reservations;
     private final StockCache cache;
     private final InventoryEventPublisher events;
+    private final PlatformTransactionManager txManager;
     private final TransactionTemplate tx;
     private final Clock clock;
 
@@ -54,6 +56,7 @@ public class ReservationService {
         this.reservations = reservations;
         this.cache = cache;
         this.events = events;
+        this.txManager = txManager;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
     }
@@ -75,6 +78,41 @@ public class ReservationService {
         } catch (DuplicateKeyException e) {
             // Ayni siparis icin eszamanli bir istek kazandi; bizim transaction geri alindi, onun sonucunu dondur.
             return replay(cmd, requested).orElseThrow(() -> e);
+        }
+    }
+
+    /**
+     * Saga yolu (OrderCreated): MEVCUT transaction icinde (inbox transaction'i) calisir ve is kurali hatasini
+     * istisna olarak degil SONUC olarak dondurur. Rezervasyon bir SAVEPOINT icinde denenir: stok yetersizse
+     * yalnizca rezervasyon geri alinir, dis transaction (inbox kaydi + sonradan yazilacak InventoryReservationFailed
+     * event'i) saglam kalir. Boylece business failure DLT'ye degil, saga sonucuna donusur.
+     */
+    public ReserveOutcome tryReserve(ReserveStockCommand cmd) {
+        Map<UUID, BigDecimal> requested;
+        try {
+            requested = normalize(cmd);
+        } catch (IllegalArgumentException e) {
+            return ReserveOutcome.invalid(e.getMessage());
+        }
+        try {
+            Optional<ReservationResult> replay = replay(cmd, requested);
+            if (replay.isPresent()) {
+                return ReserveOutcome.alreadyReserved(replay.get().reservations());
+            }
+        } catch (ReservationConflictException e) {
+            return ReserveOutcome.invalid(e.getMessage());
+        }
+        TransactionTemplate nested = new TransactionTemplate(txManager);
+        nested.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+        try {
+            ReservationResult result = nested.execute(status -> doReserve(cmd, requested));
+            return ReserveOutcome.reserved(result.reservations());
+        } catch (InsufficientStockException e) {
+            return ReserveOutcome.shortage(e);
+        } catch (DuplicateKeyException e) {
+            // Savepoint geri alindi; dis transaction hala gecerli. Ayni siparis icin baska bir islem kazanmis olabilir.
+            return replay(cmd, requested).map(r -> ReserveOutcome.alreadyReserved(r.reservations()))
+                    .orElseThrow(() -> e);
         }
     }
 
@@ -144,6 +182,30 @@ public class ReservationService {
             }
             events.inventoryReleased(released);
             return result;
+        });
+    }
+
+    /**
+     * Saga compensation (OrderCancellationRequested): siparisin tum ACTIVE rezervasyonlarini serbest birakir ve
+     * sonucu HER ZAMAN onaylar. Serbest birakilacak bir sey yoksa bile InventoryReleased (bos) yayinlanir; boylece
+     * Order servisi iptali tamamlayabilir. Idempotenttir.
+     */
+    public List<StockReservation> releaseForCancellation(UUID orderId) {
+        return tx.execute(status -> {
+            Instant now = Instant.now(clock);
+            List<StockReservation> lines = new ArrayList<>(reservations.findByOrderId(orderId));
+            lines.sort(Comparator.comparing(StockReservation::warehouseId)
+                    .thenComparing(StockReservation::productId));
+            List<StockReservation> released = new ArrayList<>();
+            for (StockReservation line : lines) {
+                releaseLine(line, now, released);
+            }
+            if (released.isEmpty()) {
+                events.inventoryReleaseAcknowledged(orderId);
+            } else {
+                events.inventoryReleased(released);
+            }
+            return released;
         });
     }
 

@@ -4,6 +4,7 @@ import com.smartlogistics.inventory.domain.model.StockItem;
 import com.smartlogistics.inventory.domain.model.StockMovement;
 import com.smartlogistics.inventory.domain.model.StockReservation;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,4 +20,15 @@ public interface InventoryEventPublisher {
 
     /** Yalnizca bu islemde gercekten serbest birakilan satirlar verilmelidir (idempotent no-op'lar verilmez). */
     void inventoryReleased(List<StockReservation> released);
+
+    /**
+     * Saga compensation onayi: siparis icin serbest birakilacak rezervasyon yoktu (rezervasyon hic olusmamis veya
+     * zaten serbest birakilmis). Siparis servisinin iptali tamamlayabilmesi icin yine de InventoryReleased yayinlanir
+     * (warehouseId null, items bos).
+     */
+    void inventoryReleaseAcknowledged(UUID orderId);
+
+    /** Rezervasyon is kurali nedeniyle yapilamadi; teknik hata degil, saga sonucudur. */
+    void inventoryReservationFailed(UUID orderId, UUID warehouseId, String reason, UUID productId,
+                                    BigDecimal requested, BigDecimal available);
 }

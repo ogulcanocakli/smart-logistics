@@ -34,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -84,6 +85,7 @@ import static org.mockito.ArgumentMatchers.argThat;
         "messaging.consumer.max-interval=200ms",
         "spring.kafka.consumer.group-id=inventory-messaging-test"})
 @SuppressWarnings("unchecked")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class InventoryMessagingIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired StockService stockService;

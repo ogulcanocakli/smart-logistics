@@ -13,6 +13,7 @@ COPY gateway-service/pom.xml gateway-service/pom.xml
 COPY product-service/pom.xml product-service/pom.xml
 COPY warehouse-service/pom.xml warehouse-service/pom.xml
 COPY inventory-service/pom.xml inventory-service/pom.xml
+COPY order-service/pom.xml order-service/pom.xml
 COPY shared/event-contracts/pom.xml shared/event-contracts/pom.xml
 COPY shared/observability/pom.xml shared/observability/pom.xml
 COPY shared/messaging/pom.xml shared/messaging/pom.xml

@@ -57,8 +57,8 @@ Hassas veri (parola, token, kişisel veri) payload'a konmaz; payload yalnızca t
 |---|---|---|---|
 | `product.events` | Product | Inventory (referans modeli) | Search, Reporting |
 | `warehouse.events` | Warehouse | Inventory (referans modeli) | Reporting |
-| `inventory.events` | Inventory | — | Order (saga, M4), Search, Reporting |
-| `order.events` | — (M4) | — | Inventory, Search, Reporting |
+| `inventory.events` | Inventory | Order (saga) | Search, Reporting |
+| `order.events` | Order | Inventory (saga) | Shipment (M5), Search, Reporting, Notification |
 | `shipment.events` | — (M5) | — | Order, Search, Reporting |
 
 ## Event'ler (hepsi `eventVersion: 1`)
@@ -85,7 +85,26 @@ Hassas veri (parola, token, kişisel veri) payload'a konmaz; payload yalnızca t
 | `InventoryReserved` | `StockReservation` / `orderId` | Sipariş için stok rezerve edildi (idempotent tekrar event üretmez) | `orderId, warehouseId, items[{productId, quantity}]` |
 | `InventoryReleased` | `StockReservation` / `orderId` | Rezervasyon serbest bırakıldı (yalnızca gerçekten bırakılanlar) | `orderId, warehouseId, items[{productId, quantity}]` |
 
-`InventoryReservationFailed` Milestone 4'te (saga) eklenecek: başarısız rezervasyon transaction'ı geri alındığı için bu event ayrı bir transaction'da üretilmelidir.
+| `InventoryReservationFailed` | `StockReservation` / `orderId` | Rezervasyon **iş kuralı** nedeniyle yapılamadı (teknik hata değil; saga sonucu) | `orderId, warehouseId, reason, productId, requested, available` |
+
+`reason`: `INSUFFICIENT_STOCK` (productId/requested/available dolu), `WAREHOUSE_NOT_OPERATIONAL`, `PRODUCT_INACTIVE`, `INVALID_ORDER`.
+Tüketici bilinmeyen `reason` değerine dayanıklı olmalıdır.
+
+`InventoryReleased` özel durumu: serbest bırakılacak rezervasyon yoksa (hiç oluşmamış ya da zaten serbest bırakılmış) **saga onayı olarak**
+`warehouseId: null`, `items: []` ile yayınlanır; yalnızca `OrderCancellationRequested`'a cevap olarak üretilir.
+
+### `order.events` — aggregate: `Order` (key = `orderId`)
+| Event | Ne zaman | Payload |
+|---|---|---|
+| `OrderCreated` | Sipariş kaydedildi, saga başladı; Inventory rezerve eder | `orderId, orderNumber, storeId, warehouseId, items[{productId, quantity, unit}]` |
+| `OrderConfirmed` | Stok rezerve edildi (`CONFIRMED`) | `orderId, orderNumber, warehouseId` |
+| `OrderFailed` | `RESERVING_STOCK → FAILED` (reason: `INSUFFICIENT_STOCK`, …) veya `CANCELLATION_PENDING → FAILED` (`COMPENSATION_TIMEOUT`) | `orderId, orderNumber, reason, detail` |
+| `OrderCancellationRequested` | İptal başladı: Inventory rezervasyonları serbest bırakmalı ve `InventoryReleased` ile onaylamalı | `orderId, warehouseId, reason, requestedBy` (`api` veya `system:saga-timeout`) |
+| `OrderCancelled` | Compensation onaylandı, iptal tamamlandı | `orderId, orderNumber, reason` |
+
+> Blueprint'teki `InventoryReservationRequested` kullanılmadı: komut adlı event'ler yasaktır (§10.3); rezervasyon talebi `OrderCreated`'ın kendisidir.
+> `OrderCancellationRequested` (başladı) ile `OrderCancelled` (bitti) ayrıdır: Inventory'nin tepki vereceği an ile aşağı akış servislerinin
+> (Search, Reporting, Notification) göreceği nihai gerçek farklıdır.
 
 ## Yeni event eklerken
 1. Payload record'ını `event-contracts` içine ekle, `EventTypes`/`Topics` sabitlerini güncelle.

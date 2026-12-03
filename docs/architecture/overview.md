@@ -10,6 +10,11 @@ flowchart LR
     PR --> PG[(PostgreSQL<br/>product_db)]
     WH --> PG2[(PostgreSQL<br/>warehouse_db)]
     GW --> IV[inventory-service :8083]
+    GW --> OR[order-service :8084]
+    OR --> PG4[(PostgreSQL<br/>order_db)]
+    OR -. outbox .-> K
+    K -. inventory events .-> OR
+    K -. order events .-> IV
     IV --> PG3[(PostgreSQL<br/>inventory_db)]
     IV -. cache .-> RD[(Redis)]
     PR -. outbox .-> K[(Kafka)]
@@ -23,7 +28,7 @@ flowchart LR
 Kesik çizgili bileşen (RabbitMQ) Docker Compose'da ayakta ama henüz hiçbir servis tarafından kullanılmıyor (Milestone 6).
 Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma cache'i olarak kullanılır.
 
-## Tamamlanan (Milestone 0–3)
+## Tamamlanan (Milestone 0–4)
 - Gateway: route'lar, CORS, `X-Correlation-Id`, `Location` header yeniden yazımı.
 - Product / Warehouse: CRUD, Flyway, Problem Details, OpenAPI, Testcontainers testleri.
 - Servis başına ayrı PostgreSQL database + kullanıcı.
@@ -31,6 +36,9 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
   [ADR-013](../adr/013-shared-messaging-library.md)): Product/Warehouse/Inventory event'leri **Transactional Outbox** ile üretir
   (`outbox_events` + relay, `SKIP LOCKED`, aggregate bazında sıra, backoff); Inventory Product/Warehouse event'lerini **inbox**
   (`processed_events`) ile idempotent tüketir; kalıcı/tükenen hatalar `<topic>.DLT`'ye gider. Event kataloğu: [`docs/events`](../events/README.md).
+- Order & Saga (Milestone 4, [ADR-007](../adr/007-saga-orchestration.md), [diyagramlar](order-saga.md)): Order Service saga orchestrator;
+  `OrderCreated → InventoryReserved/InventoryReservationFailed → CONFIRMED/FAILED`, iptalde `OrderCancellationRequested → InventoryReleased → CANCELLED`.
+  Durum makinesi + geçiş geçmişi, saga zaman aşımları, sürüm kontrollü güncellemeler, `Idempotency-Key`.
 - Inventory: stok bakiyesi, hareket defteri (ledger), atomik rezervasyon, idempotency ve Redis cache-aside okuma
   (karar: [ADR-008](../adr/008-inventory-concurrency-control.md)).
 
@@ -45,3 +53,8 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
 - Rezervasyonda `expires_at`/süre aşımı, `TRANSFER` hareketi, minimum stok uyarısı ve `CONSUMED` geçişi (Shipment, Milestone 5) henüz yok.
 - Reconciliation job yok; defter toplamı ↔ bakiye kontrolü testlerde yapılır (`StockMovementRepository.totals`).
 - Gateway'de rate limiting ve circuit breaker henüz yok.
+- Saga şu an yalnızca stok rezervasyonu ve iptalini kapsar; `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler,
+  `SHIPPED`/`DELIVERED` ve sevkiyat adımları Milestone 5'te Shipment event'leriyle bağlanacak.
+- Depo eşleştirme yok: sipariş istemcinin verdiği `warehouseId`'yi kullanır; stok yetersizse sipariş `FAILED` olur (başka depoyu deneme yok).
+- Order Service ürün/depo varlığını doğrulamaz; kullanılamaz depo/ürün Inventory tarafında `InventoryReservationFailed` olarak sonuçlanır.
+- Sevkiyat başladıktan sonra iptal desteklenmez (ayrı iade süreci kapsam dışı).

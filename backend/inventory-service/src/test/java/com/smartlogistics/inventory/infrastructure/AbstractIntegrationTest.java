@@ -37,8 +37,9 @@ abstract class AbstractIntegrationTest {
         KAFKA.start();
         // Gercek yiginda topic'leri kafka-init olusturur; testlerde de onceden olusturulur. Boylece "topic metadata'da yok"
         // beklemeleri (otomatik olusturma gecikmesi) yuk altinda testleri kirmaz.
-        createTopics(Topics.PRODUCT_EVENTS, Topics.WAREHOUSE_EVENTS, Topics.INVENTORY_EVENTS,
-                Topics.PRODUCT_EVENTS + Topics.DLT_SUFFIX, Topics.WAREHOUSE_EVENTS + Topics.DLT_SUFFIX);
+        createTopics(Topics.PRODUCT_EVENTS, Topics.WAREHOUSE_EVENTS, Topics.INVENTORY_EVENTS, Topics.ORDER_EVENTS,
+                Topics.PRODUCT_EVENTS + Topics.DLT_SUFFIX, Topics.WAREHOUSE_EVENTS + Topics.DLT_SUFFIX,
+                Topics.ORDER_EVENTS + Topics.DLT_SUFFIX);
     }
 
     static void createTopics(String... names) {

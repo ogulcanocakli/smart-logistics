@@ -1469,14 +1469,14 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 4 — Order & Saga
 
-- [ ] Order domain.
-- [ ] Order state machine.
-- [ ] Order API.
-- [ ] Inventory reservation event akışı.
-- [ ] Saga orchestration.
-- [ ] Compensation.
-- [ ] Order cancellation.
-- [ ] Failure scenario tests.
+- [x] Order domain.
+- [x] Order state machine.
+- [x] Order API.
+- [x] Inventory reservation event akışı.
+- [x] Saga orchestration.
+- [x] Compensation.
+- [x] Order cancellation.
+- [x] Failure scenario tests.
 
 **Kabul kriteri:** Siparişin başarılı ve başarısız akışları uçtan uca test edilebilmeli.
 
@@ -1775,7 +1775,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Warehouse API tamamlandı.
 - [x] Inventory rezervasyon akışı tamamlandı.
 - [x] Kafka Outbox / Inbox tamamlandı.
-- [ ] Order Saga tamamlandı.
+- [x] Order Saga tamamlandı.
 - [ ] Shipment akışı tamamlandı.
 - [ ] Identity ve authorization tamamlandı.
 - [ ] Notification kuyruğu tamamlandı.
@@ -1785,11 +1785,11 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–3 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 4 — Order & Saga.  
-**Sonraki iş:** Order Service (domain, state machine, API), `OrderCreated` → Inventory rezervasyon akışı, saga orchestration ve compensation.
+**Mevcut durum:** Milestone 0–4 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 5 — Shipment.  
+**Sonraki iş:** Shipment Service (domain, API, dispatch/delivery, tracking), MongoDB takip dokümanları, `READY_FOR_SHIPMENT → ShipmentRequested → ShipmentCreated` saga adımı ve sevkiyat başarısızlığında compensation.
 
-**Uygulama notları (Milestone 0–3):**
+**Uygulama notları (Milestone 0–4):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
@@ -1799,6 +1799,16 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
   içerir; `processed_events` anahtarı `(event_id, consumer)`; `WarehouseUpdated` event'i eklendi; `InventoryReservationFailed` Milestone 4'e bırakıldı.
   Inventory, Product/Warehouse event'lerini `product_refs` / `warehouse_refs` tablolarına yansıtır (henüz doğrulamada kullanılmıyor).
   Çalıştırma: Maven'de shared modüller için `-am` kullanın (`./mvnw -pl inventory-service -am test`).
+- Order & Saga (Milestone 4): `order-service` (port 8084, `order_db`), ADR-007, `docs/architecture/order-saga.md`. Blueprint'ten sapmalar/eklemeler:
+  - Durum makinesine `RESERVING_STOCK → CANCELLATION_PENDING` eklendi (rezervasyon sürerken iptal / zaman aşımı); `PENDING` kısa ömürlüdür.
+  - `InventoryReservationRequested` kullanılmadı (komut adı yasağı): talep `OrderCreated`'ın kendisidir. Eklenen event'ler: `OrderConfirmed`,
+    `OrderFailed`, `OrderCancellationRequested`, `OrderCancelled`, `InventoryReservationFailed`.
+  - `orders`, `order_items`, `saga_instances`, `order_status_history`, `stores`; persistence JdbcClient (sürüm kontrollü UPDATE). Mağaza
+    kayıtları Order Service içinde (§5.4). Depo eşleştirme yok: `warehouseId` istemciden gelir.
+  - Ek endpoint'ler: `POST /orders/{id}/prepare`, `/ready` (depo operatörü), `GET/POST /stores`. Saga zaman aşımları yapılandırılabilir
+    (`order.saga.*`).
+  - Inventory: `OrderCreated`/`OrderCancellationRequested` tüketir; kullanılamaz depo/ürün (referans modeli, yalnızca BİLİNEN kayıtlar)
+    `InventoryReservationFailed` olarak sonuçlanır.
 - Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
   - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.
