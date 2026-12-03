@@ -1,0 +1,29 @@
+package com.smartlogistics.gateway;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.route.RouteLocator;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest
+class GatewayRoutesTest {
+
+    @Autowired
+    RouteLocator routeLocator;
+
+    @Test
+    void productAndWarehouseRoutesAreConfigured() {
+        List<Route> routes = routeLocator.getRoutes().collectList().block();
+
+        assertThat(routes).extracting(Route::getId).containsExactlyInAnyOrder("product-service", "warehouse-service");
+        assertThat(routes).filteredOn(r -> r.getId().equals("product-service"))
+                .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8081"));
+        assertThat(routes).filteredOn(r -> r.getId().equals("warehouse-service"))
+                .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8082"));
+    }
+}

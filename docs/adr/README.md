@@ -1,0 +1,18 @@
+# Architecture Decision Records
+
+Her ADR: **Context · Decision · Alternatives considered · Consequences · Status**.
+
+| ADR | Konu | Durum |
+|---|---|---|
+| [001](001-monorepo.md) | Monorepo seçimi | Accepted |
+| [002](002-microservices-database-per-service.md) | Microservices ve database-per-service | Accepted |
+| [003](003-java-spring-boot-platform.md) | Java / Spring Boot platformu ve sürümler | Accepted |
+| [004](004-kafka-domain-events.md) | Kafka'nın domain event altyapısı olması | Accepted (uygulama: Milestone 3) |
+| [005](005-rabbitmq-background-tasks.md) | RabbitMQ'nun background task altyapısı olması | Accepted (uygulama: Milestone 6) |
+| 006 | Transactional Outbox | Planlandı (Milestone 3) |
+| 007 | Saga orchestration | Planlandı (Milestone 4) |
+| 008 | Inventory concurrency kontrolü | Planlandı (Milestone 2) |
+| 009 | PostgreSQL ve MongoDB veri sınırları | Planlandı (Milestone 5) |
+| 010 | JWT / identity yaklaşımı | Planlandı (Milestone 6) |
+| 011 | Observability standardı | Planlandı (Milestone 9) |
+| 012 | Kubernetes deployment stratejisi | Planlandı (Milestone 9) |

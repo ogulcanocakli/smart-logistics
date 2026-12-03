@@ -1,0 +1,52 @@
+# Yerel geliştirme runbook'u
+
+## Gereksinimler
+Java 21, Docker Desktop (Compose v2). Maven kurmaya gerek yok (`./mvnw`).
+
+macOS'ta Java 21 (sudo gerektirmez):
+```bash
+brew install openjdk@21
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+```
+
+## Tüm sistemi çalıştırma
+```bash
+cp .env.example .env            # değerleri değiştir
+docker compose up -d --build
+docker compose ps               # hepsi healthy olmalı
+./scripts/smoke-test.sh         # gateway üzerinden uçtan uca doğrulama
+```
+
+| Servis | Adres |
+|---|---|
+| Gateway | http://localhost:8080 |
+| Product Swagger UI | http://localhost:8081/swagger-ui.html |
+| Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
+| RabbitMQ yönetim | http://localhost:15672 |
+| PostgreSQL | localhost:5432 (yönetici: `.env` → `POSTGRES_USER`) |
+| Kafka (host) | localhost:29092 |
+
+## Yalnızca altyapı + servisleri IDE'den
+```bash
+docker compose up -d postgres redis kafka rabbitmq
+```
+Servisler varsayılan olarak `localhost:5432` ve `*_db` adlarını kullanır; şifreyi `PRODUCT_DB_PASSWORD` /
+`WAREHOUSE_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+
+## Build ve test
+```bash
+cd backend
+./mvnw verify                   # Testcontainers için Docker çalışıyor olmalı
+./mvnw -pl product-service test
+```
+
+## Sıfırlama
+```bash
+docker compose down -v          # TÜM verileri (volume) siler
+```
+> `infrastructure/postgres/init` yalnızca **boş volume'da** çalışır. Şifre veya yeni database eklediysen `down -v` gerekir.
+
+## Sorun giderme
+- **`variable is not set`:** `.env` eksik → `cp .env.example .env`.
+- **Servis `unhealthy`:** `docker compose logs <servis>`; çoğunlukla Postgres şifresinin `.env` ile volume'daki şifreyle uyuşmaması.
+- **Testcontainers bağlanamıyor:** Docker Desktop çalışıyor mu? `docker info`.

@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: warehouse-service
+  datasource:
+    url: ${WAREHOUSE_DB_URL:jdbc:postgresql://localhost:5432/warehouse_db}
+    username: ${WAREHOUSE_DB_USER:warehouse_user}
+    password: ${WAREHOUSE_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

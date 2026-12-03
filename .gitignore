@@ -1,0 +1,25 @@
+# Secrets
+.env
+*.pem
+*.key
+
+# Maven / Java
+target/
+*.class
+*.log
+hs_err_pid*
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# Local
+*.local
+/scratch/
