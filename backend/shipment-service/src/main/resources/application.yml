@@ -1,0 +1,66 @@
+spring:
+  application:
+    name: shipment-service
+  datasource:
+    url: ${SHIPMENT_DB_URL:jdbc:postgresql://localhost:5432/shipment_db}
+    username: ${SHIPMENT_DB_USER:shipment_user}
+    password: ${SHIPMENT_DB_PASSWORD:}
+  mongodb:
+    # Esnek takip dokumanlari (shipment_tracking_events) ve teslimat belgeleri (delivery_documents).
+    # MongoDB yalnizca tamamlayici veridir: erisilemezse istek hizlica 503 ile donmeli; surucunun varsayilan 30 sn'lik
+    # sunucu secme beklemesi gateway zaman asimini (10 sn) asar ve istemci 504 gorur. Bu yuzden sureler kisadir.
+    uri: ${SHIPMENT_MONGO_URI:mongodb://localhost:27017/shipment_db?serverSelectionTimeoutMS=2000&connectTimeoutMS=2000&socketTimeoutMS=5000}
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: shipment-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
+shipment:
+  # Tasima kapasitesi simulasyonu: bir sevkiyatin toplam miktari bunu asarsa ShipmentCreationFailed (CAPACITY_EXCEEDED).
+  max-total-quantity: 10000
+
+server:
+  port: ${SERVER_PORT:8085}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # MongoDB yalnizca esnek takip verisidir; kesintisi servisi "hazir degil" yapmamali (PostgreSQL cekirdektir).
+        readiness:
+          include: readinessState,db
+  health:
+    mongo:
+      access: read_only
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

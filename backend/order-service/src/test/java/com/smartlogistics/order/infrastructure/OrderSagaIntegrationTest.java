@@ -47,7 +47,7 @@ class OrderSagaIntegrationTest extends SagaTestBase {
     }
 
     @Test
-    void successfulFlowConfirmsTheOrderAndAllowsOperatorSteps() throws Exception {
+    void successfulFlowRunsFromReservationThroughShipmentToDelivery() throws Exception {
         UUID orderId = createOrder();
 
         // 1) OrderCreated Kafka'ya cikar (Inventory bunu tuketecek)
@@ -56,25 +56,56 @@ class OrderSagaIntegrationTest extends SagaTestBase {
         assertThat((String) JsonPath.read(created.get(0).value(), "$.payload.orderId")).isEqualTo(orderId.toString());
         assertThat(KafkaTestSupport.header(created.get(0), "eventType")).isEqualTo("OrderCreated");
 
-        // 2) Inventory rezerve etti -> CONFIRMED
+        // 2) Inventory rezerve etti -> CONFIRMED; saga sevkiyatin planlanmasini (kendi zaman asimiyla) bekler
         reserved(orderId);
         awaitStatus(orderId, "CONFIRMED");
-        assertThat(saga(orderId)).containsEntry("step", "FULFILLMENT").containsEntry("status", "RUNNING")
-                .containsEntry("deadline_at", null);
-        assertThat(publishedTypes(orderId, 2)).containsExactly("OrderCreated", "OrderConfirmed");
-        assertThat(historyTargets(orderId)).containsExactly("PENDING", "RESERVING_STOCK", "CONFIRMED");
+        assertThat(saga(orderId)).containsEntry("step", "SHIPMENT_CREATION").containsEntry("status", "RUNNING");
+        assertThat(saga(orderId).get("deadline_at")).isNotNull();
+        // Shipment Service'in sevkiyati planlayabilmesi icin teslimat noktasi ve kalemler OrderConfirmed'da tasinir
+        List<ConsumerRecord<String, String>> confirmed = published(orderId, "OrderConfirmed", 1);
+        assertThat((String) JsonPath.read(confirmed.get(0).value(), "$.payload.storeCity")).isEqualTo("Izmir");
+        assertThat((List<?>) JsonPath.read(confirmed.get(0).value(), "$.payload.items")).hasSize(1);
+        assertThat((String) JsonPath.read(confirmed.get(0).value(), "$.payload.warehouseId"))
+                .isEqualTo(warehouseId.toString());
 
-        // 3) depo operatoru adimlari
+        // sevkiyat planlanmadan hazirlik baslatilamaz
+        mvc.perform(post("/api/v1/orders/{id}/prepare", orderId)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("shipment is still being planned")));
+
+        // 3) Shipment planlandi -> saga FULFILLMENT, siparis sevkiyat kimligini tutar
+        UUID shipmentId = shipmentCreated(orderId);
+        awaitSagaStep(orderId, "FULFILLMENT");
+        assertThat(saga(orderId)).containsEntry("status", "RUNNING").containsEntry("deadline_at", null);
+        mvc.perform(get("/api/v1/orders/{id}", orderId)).andExpect(jsonPath("$.shipmentId").value(shipmentId.toString()))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        // 4) depo operatoru adimlari; hazir olunca OrderReadyForShipment yayinlanir
         mvc.perform(post("/api/v1/orders/{id}/prepare", orderId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PREPARING"));
         mvc.perform(post("/api/v1/orders/{id}/ready", orderId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("READY_FOR_SHIPMENT"));
-        assertHistoryIsAContinuousChain(orderId);
+        List<ConsumerRecord<String, String>> ready = published(orderId, "OrderReadyForShipment", 1);
+        assertThat((String) JsonPath.read(ready.get(0).value(), "$.payload.shipmentId")).isEqualTo(shipmentId.toString());
 
-        // 4) sevkiyat basladiktan sonra iptal edilemez
+        // sevkiyat basladiktan sonra iptal edilemez
         mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("READY_FOR_SHIPMENT")));
-        assertThat(statusOf(orderId)).isEqualTo("READY_FOR_SHIPMENT");
+
+        // 5) sevk -> teslim
+        shipmentDispatched(orderId, shipmentId);
+        awaitStatus(orderId, "SHIPPED");
+        shipmentDelivered(orderId, shipmentId);
+        awaitStatus(orderId, "DELIVERED");
+
+        assertThat(saga(orderId)).containsEntry("step", "FULFILLMENT").containsEntry("status", "COMPLETED")
+                .containsEntry("deadline_at", null);
+        assertThat(publishedTypes(orderId, 6)).containsExactly("OrderCreated", "OrderConfirmed",
+                "OrderReadyForShipment", "OrderShipped", "OrderDelivered");
+        assertThat(historyTargets(orderId)).containsExactly("PENDING", "RESERVING_STOCK", "CONFIRMED", "PREPARING",
+                "READY_FOR_SHIPMENT", "SHIPPED", "DELIVERED");
+        assertHistoryIsAContinuousChain(orderId);
+        mvc.perform(get("/api/v1/orders/{id}/status", orderId)).andExpect(jsonPath("$.terminal").value(true))
+                .andExpect(jsonPath("$.saga.status").value("COMPLETED"));
     }
 
     @Test
@@ -101,6 +132,100 @@ class OrderSagaIntegrationTest extends SagaTestBase {
         assertThat(statusOf(orderId)).isEqualTo("FAILED");
         mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isConflict());
         assertHistoryIsAContinuousChain(orderId);
+    }
+
+    // ------------------------------------------------------------------ sevkiyat adimi: basarisizlik ve telafi
+
+    @Test
+    void shipmentCreationFailureCompensatesAndEndsFailedNotCancelled() throws Exception {
+        UUID orderId = createOrder();
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+
+        shipmentCreationFailed(orderId);
+        awaitStatus(orderId, "CANCELLATION_PENDING");
+
+        // telafi talebi: Inventory stoku serbest birakmali ve Shipment (varsa) sevkiyati iptal etmeli
+        List<ConsumerRecord<String, String>> requested = published(orderId, "OrderCancellationRequested", 1);
+        assertThat((String) JsonPath.read(requested.get(0).value(), "$.payload.reason"))
+                .isEqualTo("SHIPMENT_CREATION_FAILED");
+        assertThat((String) JsonPath.read(requested.get(0).value(), "$.payload.requestedBy")).isEqualTo("saga");
+        mvc.perform(get("/api/v1/orders/{id}/status", orderId)).andExpect(jsonPath("$.saga.status").value("COMPENSATING"))
+                .andExpect(jsonPath("$.failureReason").value("SHIPMENT_CREATION_FAILED"));
+
+        // Inventory onayladi -> FAILED (kullanici iptali olmadigi icin CANCELLED degil)
+        released(orderId);
+        awaitStatus(orderId, "FAILED");
+        assertThat(saga(orderId)).containsEntry("status", "FAILED");
+        assertThat(publishedTypes(orderId, 4)).containsExactly("OrderCreated", "OrderConfirmed",
+                "OrderCancellationRequested", "OrderFailed");
+        List<ConsumerRecord<String, String>> failed = published(orderId, "OrderFailed", 1);
+        assertThat((String) JsonPath.read(failed.get(0).value(), "$.payload.reason")).isEqualTo("SHIPMENT_CREATION_FAILED");
+        assertThat(historyTargets(orderId)).containsExactly("PENDING", "RESERVING_STOCK", "CONFIRMED",
+                "CANCELLATION_PENDING", "FAILED");
+        assertHistoryIsAContinuousChain(orderId);
+        mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void userCancelDuringFailureCompensationIsHarmlessAndTheOrderStillFails() throws Exception {
+        UUID orderId = createOrder();
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+        shipmentCreationFailed(orderId);
+        awaitStatus(orderId, "CANCELLATION_PENDING");
+
+        mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isAccepted());
+        released(orderId);
+
+        awaitStatus(orderId, "FAILED");
+        assertThat(publishedTypes(orderId, 4).stream().filter("OrderCancellationRequested"::equals).count())
+                .as("one compensation request only").isEqualTo(1);
+    }
+
+    @Test
+    void shipmentEventsInTheWrongStateAreIgnored() throws Exception {
+        // sevkiyat planlandi bilgisi, kullanici iptalinden sonra gelirse yok sayilir (Shipment, iptal event'iyle kendi tarafini toparlar)
+        UUID cancelled = createOrder();
+        reserved(cancelled);
+        awaitStatus(cancelled, "CONFIRMED");
+        mvc.perform(post("/api/v1/orders/{id}/cancel", cancelled)).andExpect(status().isAccepted());
+        shipmentCreated(cancelled);
+        shipmentCreationFailed(cancelled);
+        UUID marker = reply(cancelled, "InventoryReserved", new com.smartlogistics.events.InventoryEvents
+                .InventoryReserved(cancelled, warehouseId, List.of()));
+        awaitProcessed(marker);
+        assertThat(statusOf(cancelled)).isEqualTo("CANCELLATION_PENDING");
+        assertThat(jdbc.sql("SELECT shipment_id IS NULL FROM orders WHERE id = :id").param("id", cancelled)
+                .query(Boolean.class).single()).as("a late shipment must not be attached").isTrue();
+
+        // sevk/teslim, siparis READY_FOR_SHIPMENT/SHIPPED degilken yok sayilir
+        UUID confirmed = createOrder();
+        UUID shipmentId = confirmedWithShipment(confirmed);
+        shipmentDispatched(confirmed, shipmentId);
+        shipmentDelivered(confirmed, shipmentId);
+        released(confirmed);
+        // ayni siparise ikinci ShipmentCreated (tekrar/yeniden duyuru) de zararsiz
+        shipmentCreated(confirmed, UUID.randomUUID());
+        UUID sentinel = released(confirmed);
+        awaitProcessed(sentinel);
+        assertThat(statusOf(confirmed)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.sql("SELECT shipment_id FROM orders WHERE id = :id").param("id", confirmed)
+                .query(UUID.class).single()).as("the first shipment stays attached").isEqualTo(shipmentId);
+    }
+
+    @Test
+    void cancelWhileShipmentIsStillBeingPlannedCompensatesNormally() throws Exception {
+        UUID orderId = createOrder();
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+
+        mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isAccepted());
+        released(orderId);
+
+        awaitStatus(orderId, "CANCELLED");
+        assertThat(publishedTypes(orderId, 4)).containsExactly("OrderCreated", "OrderConfirmed",
+                "OrderCancellationRequested", "OrderCancelled");
     }
 
     @Test
@@ -156,8 +281,7 @@ class OrderSagaIntegrationTest extends SagaTestBase {
     @Test
     void cancellingAnOrderBeingPreparedAlsoCompensates() throws Exception {
         UUID orderId = createOrder();
-        reserved(orderId);
-        awaitStatus(orderId, "CONFIRMED");
+        confirmedWithShipment(orderId);
         mvc.perform(post("/api/v1/orders/{id}/prepare", orderId)).andExpect(status().isOk());
 
         mvc.perform(post("/api/v1/orders/{id}/cancel", orderId)).andExpect(status().isAccepted());

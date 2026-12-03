@@ -57,6 +57,26 @@ Zaman aşımı işi her siparişi kendi transaction'ında ve sürüm kontrollü 
 - `Idempotency-Key`: tekrar `200` ve aynı sipariş; aynı anahtar farklı içerikle `409` (istek parmak izi, kalem sırasından bağımsız).
 - Mağaza kayıtları Order Service içinde (sınırlı teslimat noktası modeli). Depo seçimi şimdilik istemcidedir (`warehouseId`).
 
+## Milestone 5 uzantısı: sevkiyat adımı
+
+Saga, `CONFIRMED`'tan sonra sevkiyatı da yönetir (sequence: [`order-saga.md`](../architecture/order-saga.md)):
+
+- **Tetikleyici `OrderConfirmed`:** Shipment Service bunu tüketip sevkiyatı planlar. Blueprint'teki komut adlı `ShipmentRequested` kullanılmadı
+  (aynı kural: `InventoryReservationRequested` gibi komutlar event olmaz). Bu yüzden `OrderConfirmed` teslimat noktasını ve kalemleri taşır
+  (v1'e **geriye uyumlu eklenen** opsiyonel alanlar; sürüm politikası gereği yeni sürüm gerekmedi).
+- **Yeni saga adımı `SHIPMENT_CREATION`** (kendi `shipment-timeout`'u, varsayılan 2 dk): `ShipmentCreated` → `FULFILLMENT`; hazırlık (`prepare`)
+  ancak sevkiyat planlandıktan sonra başlar (`409` aksi halde).
+- **Telafi:** `ShipmentCreationFailed` (iş kuralı, ör. kapasite) veya `SHIPMENT_TIMEOUT` → `OrderCancellationRequested` (stok serbest bırakılır,
+  var olan sevkiyat iptal edilir) → onay gelince sipariş **`FAILED`** olur (`SHIPMENT_CREATION_FAILED` / `SHIPMENT_TIMEOUT`). Kullanıcı iptalinden
+  farkı: sonuç `CANCELLED` değil `FAILED`'dır (`Order.isFailureCompensation()`); telafi sırasında gelen kullanıcı iptali etkisizdir.
+- **Hazırlık ve sevk:** `READY_FOR_SHIPMENT` → `OrderReadyForShipment` → Shipment sevkiyatı `READY` yapar. **Sevk yalnızca `READY` sevkiyata** yapılabilir.
+  Sipariş `READY_FOR_SHIPMENT`'tan sonra iptal edilemediği için "iptal ile sevk yarışı" yapısal olarak yoktur.
+- **Teslimat zinciri:** `ShipmentDispatched` → Order `SHIPPED` (+ `OrderShipped`); `ShipmentDelivered` → `DELIVERED`, saga `COMPLETED` (+ `OrderDelivered`).
+- **Aşağı akış temizliği:** Shipment, `OrderCancellationRequested`'ı da tüketir ve henüz sevk edilmemiş sevkiyatı iptal eder
+  (sıra garantisi: `OrderConfirmed` her zaman iptalden önce işlenir; geç oluşan sevkiyat da iptal edilir). Order bunu beklemez; iptal tamamlanması
+  yalnızca Inventory onayına bağlıdır.
+- Sevk edilmiş sevkiyat iptal edilmez; böyle bir istek gelirse (olmamalı) günlüğe `ERROR` yazılır ve veri değiştirilmez.
+
 ## Alternatives considered
 - **Choreography (merkezi yönetici yok):** Servisler birbirinin event'ine tepki verir. Küçük akışlarda basit, ama iptal/zaman aşımı/telafi
   mantığı servislere dağılır, "sipariş şu an nerede?" sorusu cevapsızlaşır. Sipariş süreci için görünürlük öncelikli.
@@ -69,5 +89,5 @@ Zaman aşımı işi her siparişi kendi transaction'ında ve sürüm kontrollü 
 - (+) Telafi kaybolan mesajlara ve geç cevaplara karşı dayanıklıdır.
 - (−) Nihai tutarlılık: sipariş `RESERVING_STOCK`'ta bir süre kalır; istemci durumu yoklamalıdır.
 - (−) `OrderCancellationRequested`/`InventoryReleased` çifti protokolün parçasıdır; yeni tüketiciler bu sözleşmeye uymalıdır.
-- (−) Sevkiyat sonrası iptal desteklenmez (ayrı iade süreci gerekir; kapsam dışı).
+- (−) Sevkiyat sonrası iptal desteklenmez (ayrı iade süreci gerekir; kapsam dışı). Teslimat başarısızlığı/iade akışı da yoktur.
 - (−) Depo eşleştirme (stok bulamazsa başka depoyu deneme) henüz yok; `InventoryReservationFailed` sonrası yeniden deneme adımı olarak eklenebilir.

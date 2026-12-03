@@ -33,6 +33,8 @@ order:
   saga:
     # Stok rezervasyonu bu sure icinde sonuclanmazsa siparis iptal/compensation akisina alinir.
     reservation-timeout: 2m
+    # Sevkiyat bu sure icinde planlanmazsa stok serbest birakilir ve siparis FAILED olur (SHIPMENT_TIMEOUT).
+    shipment-timeout: 2m
     # Compensation (stok serbest birakma) bu sure icinde onaylanmazsa siparis FAILED olur (manuel mudahale gerekir).
     cancellation-timeout: 5m
     timeout-check-interval: 15s

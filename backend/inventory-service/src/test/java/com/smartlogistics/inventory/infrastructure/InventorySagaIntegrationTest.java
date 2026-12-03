@@ -380,7 +380,8 @@ class InventorySagaIntegrationTest extends AbstractIntegrationTest {
                         List.of(item(productId, "1"))));
         UUID confirmedOrder = UUID.randomUUID();
         UUID ignored = sendOrderEvent(UUID.randomUUID(), confirmedOrder, EventTypes.ORDER_CONFIRMED, 1, null,
-                new OrderEvents.OrderConfirmed(confirmedOrder, "ORD-C", warehouseId));
+                new OrderEvents.OrderConfirmed(confirmedOrder, "ORD-C", warehouseId, null, null, null,
+                        null, null));
 
         List<ConsumerRecord<String, String>> dead = KafkaTestSupport.collect(Topics.ORDER_EVENTS + Topics.DLT_SUFFIX,
                 r -> futureOrder.toString().equals(r.key()), 1, Duration.ofSeconds(1));

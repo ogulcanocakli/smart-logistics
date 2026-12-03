@@ -320,7 +320,7 @@ class OrderApiIntegrationTest extends AbstractIntegrationTest {
         var first = sagaRepository.findByOrderId(orderId).orElseThrow();
         var second = sagaRepository.findByOrderId(orderId).orElseThrow();
 
-        first.reservationConfirmed(java.time.Instant.now());
+        first.reservationConfirmed(java.time.Instant.now().plusSeconds(60), java.time.Instant.now());
         sagaRepository.update(first);
         second.compensating(java.time.Instant.now().plusSeconds(60), java.time.Instant.now());
 

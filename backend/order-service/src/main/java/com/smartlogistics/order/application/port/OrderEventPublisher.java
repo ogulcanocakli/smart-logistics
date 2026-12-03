@@ -1,6 +1,7 @@
 package com.smartlogistics.order.application.port;
 
 import com.smartlogistics.order.domain.model.Order;
+import com.smartlogistics.order.domain.model.Store;
 
 /**
  * Siparis domain event'lerini yayinlar. Cagri, durum degisikligini yapan transaction icinde olmalidir
@@ -11,7 +12,8 @@ public interface OrderEventPublisher {
     /** Saga basladi: Inventory'den stok rezervasyonu istenir. */
     void orderCreated(Order order);
 
-    void orderConfirmed(Order order);
+    /** Stok rezerve edildi. Teslimat noktasi ve kalemler tasinir: Shipment bunu tuketip sevkiyat planlar. */
+    void orderConfirmed(Order order, Store store);
 
     void orderFailed(Order order, String reason, String detail);
 
@@ -19,4 +21,11 @@ public interface OrderEventPublisher {
     void cancellationRequested(Order order, String reason, String requestedBy);
 
     void orderCancelled(Order order);
+
+    /** Depo operatoru hazirladi: Shipment sevkiyati sevke hazir (READY) isaretler. */
+    void readyForShipment(Order order);
+
+    void orderShipped(Order order);
+
+    void orderDelivered(Order order);
 }

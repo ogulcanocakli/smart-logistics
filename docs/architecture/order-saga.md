@@ -24,6 +24,53 @@ sequenceDiagram
     C->>O: GET /orders/{id}/status (CONFIRMED)
 ```
 
+## Sevkiyat: planlama, hazırlık, sevk, teslim (Milestone 5)
+
+```mermaid
+sequenceDiagram
+    participant O as Order Service
+    participant K as Kafka
+    participant S as Shipment Service
+    participant M as MongoDB
+    O->>K: OrderConfirmed (teslimat noktası + kalemler)
+    K->>S: OrderConfirmed
+    S->>S: inbox + sevkiyat (CREATED) + outbox (ShipmentCreated)
+    S->>K: ShipmentCreated
+    K->>O: ShipmentCreated
+    O->>O: saga SHIPMENT_CREATION → FULFILLMENT, shipmentId kaydedilir
+    Note over O: depo operatörü: prepare → ready (READY_FOR_SHIPMENT)
+    O->>K: OrderReadyForShipment
+    K->>S: OrderReadyForShipment
+    S->>S: CREATED → READY
+    Note over S: operatör: POST /shipments/{id}/dispatch (yalnızca READY)
+    S->>K: ShipmentDispatched
+    K->>O: ShipmentDispatched → Order SHIPPED
+    S->>M: takip noktaları (serbest alanlı)
+    Note over S,M: POST /shipments/{id}/deliver
+    S->>M: teslimat belgesi (önce)
+    S->>S: DISPATCHED → DELIVERED + outbox (ShipmentDelivered)
+    S->>K: ShipmentDelivered
+    K->>O: ShipmentDelivered → Order DELIVERED, saga COMPLETED
+```
+
+## Sevkiyat oluşturulamazsa (telafi → FAILED)
+
+```mermaid
+sequenceDiagram
+    participant O as Order Service
+    participant S as Shipment Service
+    participant I as Inventory Service
+    O->>S: OrderConfirmed
+    S->>S: kapasite aşıldı (veya hiç cevap yok → SHIPMENT_TIMEOUT)
+    S->>O: ShipmentCreationFailed (CAPACITY_EXCEEDED)
+    O->>O: CONFIRMED → CANCELLATION_PENDING (saga COMPENSATING, failureReason)
+    O->>I: OrderCancellationRequested (SHIPMENT_CREATION_FAILED)
+    O->>S: (aynı event) var olan sevkiyatı iptal et
+    I->>O: InventoryReleased
+    O->>O: CANCELLATION_PENDING → FAILED (CANCELLED değil)
+    O->>O: OrderFailed
+```
+
 ## Stok yetersiz (telafi gerekmez)
 
 ```mermaid
@@ -62,19 +109,20 @@ stateDiagram-v2
     RESERVING_STOCK --> CONFIRMED: InventoryReserved
     RESERVING_STOCK --> FAILED: InventoryReservationFailed
     RESERVING_STOCK --> CANCELLATION_PENDING: iptal veya RESERVATION_TIMEOUT
-    CONFIRMED --> PREPARING
-    CONFIRMED --> CANCELLATION_PENDING: iptal
+    CONFIRMED --> PREPARING: sevkiyat planlandıktan sonra
+    CONFIRMED --> CANCELLATION_PENDING: iptal veya ShipmentCreationFailed / SHIPMENT_TIMEOUT
     PREPARING --> READY_FOR_SHIPMENT
     PREPARING --> CANCELLATION_PENDING: iptal
-    CANCELLATION_PENDING --> CANCELLED: InventoryReleased
-    CANCELLATION_PENDING --> FAILED: COMPENSATION_TIMEOUT
-    READY_FOR_SHIPMENT --> SHIPPED: Milestone 5
-    SHIPPED --> DELIVERED: Milestone 5
+    CANCELLATION_PENDING --> CANCELLED: InventoryReleased (kullanıcı iptali)
+    CANCELLATION_PENDING --> FAILED: InventoryReleased (hata kaynaklı telafi) veya COMPENSATION_TIMEOUT
+    READY_FOR_SHIPMENT --> SHIPPED: ShipmentDispatched
+    SHIPPED --> DELIVERED: ShipmentDelivered
 ```
 
 | Takılma | Algılama | Sonuç |
 |---|---|---|
 | Inventory `OrderCreated`'a cevap vermedi | `saga_instances.deadline_at` (2 dk) | `CANCELLATION_PENDING` + `OrderCancellationRequested` (geç bir rezervasyon sızmasın) |
+| Shipment `OrderConfirmed`'a cevap vermedi | `deadline_at` (2 dk, `SHIPMENT_CREATION` adımı) | `CANCELLATION_PENDING` + `OrderCancellationRequested` (`SHIPMENT_TIMEOUT`); onaydan sonra `FAILED` |
 | Compensation onayı gelmedi | `deadline_at` (5 dk) | `FAILED` (`COMPENSATION_TIMEOUT`) — manuel müdahale |
 
 ## Neden tutarlı kalıyor?

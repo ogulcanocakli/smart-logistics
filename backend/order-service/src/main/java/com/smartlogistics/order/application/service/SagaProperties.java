@@ -9,6 +9,8 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "order.saga")
 public record SagaProperties(
         @DefaultValue("2m") Duration reservationTimeout,
+        /** Sevkiyatin planlanmasi (ShipmentCreated/ShipmentCreationFailed) bu sure icinde gelmezse telafi baslar. */
+        @DefaultValue("2m") Duration shipmentTimeout,
         @DefaultValue("5m") Duration cancellationTimeout,
         @DefaultValue("15s") Duration timeoutCheckInterval) {
 }

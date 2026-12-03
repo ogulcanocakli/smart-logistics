@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.smartlogistics.events.EventEnvelope;
 import com.smartlogistics.events.EventTypes;
 import com.smartlogistics.events.InventoryEvents;
+import com.smartlogistics.events.ShipmentEvents;
 import com.smartlogistics.events.Topics;
 import com.smartlogistics.messaging.EventSerializer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -92,6 +93,52 @@ abstract class SagaTestBase extends AbstractIntegrationTest {
     protected UUID releasedNothing(UUID orderId) {
         return reply(orderId, EventTypes.INVENTORY_RELEASED, new InventoryEvents.InventoryReleased(orderId, null,
                 List.of()));
+    }
+
+    // ------------------------------------------------------------ Shipment Service cevaplari (simule)
+
+    private void shipmentEvent(String key, String type, String aggregateId, Object payload) {
+        KafkaTestSupport.send(Topics.SHIPMENT_EVENTS, key, serializer.serialize(new EventEnvelope<>(UUID.randomUUID(),
+                type, 1, "Shipment", aggregateId, Instant.now(), null, null, "test-shipment", payload)));
+    }
+
+    protected UUID shipmentCreated(UUID orderId) {
+        UUID shipmentId = UUID.randomUUID();
+        shipmentCreated(orderId, shipmentId);
+        return shipmentId;
+    }
+
+    protected void shipmentCreated(UUID orderId, UUID shipmentId) {
+        shipmentEvent(shipmentId.toString(), EventTypes.SHIPMENT_CREATED, shipmentId.toString(),
+                new ShipmentEvents.ShipmentCreated(shipmentId, "SHP-TEST", orderId, warehouseId));
+    }
+
+    protected void shipmentCreationFailed(UUID orderId) {
+        shipmentEvent(orderId.toString(), EventTypes.SHIPMENT_CREATION_FAILED, orderId.toString(),
+                new ShipmentEvents.ShipmentCreationFailed(orderId, "CAPACITY_EXCEEDED", "total quantity 99999"));
+    }
+
+    protected void shipmentDispatched(UUID orderId, UUID shipmentId) {
+        shipmentEvent(shipmentId.toString(), EventTypes.SHIPMENT_DISPATCHED, shipmentId.toString(),
+                new ShipmentEvents.ShipmentDispatched(shipmentId, orderId, "TestCarrier", "34 ABC 123", 3, Instant.now()));
+    }
+
+    protected void shipmentDelivered(UUID orderId, UUID shipmentId) {
+        shipmentEvent(shipmentId.toString(), EventTypes.SHIPMENT_DELIVERED, shipmentId.toString(),
+                new ShipmentEvents.ShipmentDelivered(shipmentId, orderId, "Store Manager", Instant.now()));
+    }
+
+    protected void awaitSagaStep(UUID orderId, String step) {
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> assertThat(saga(orderId)).containsEntry("step", step));
+    }
+
+    /** CONFIRMED + sevkiyat planlandi (saga FULFILLMENT): hazirlik adimlarina hazir siparis. */
+    protected UUID confirmedWithShipment(UUID orderId) {
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+        UUID shipmentId = shipmentCreated(orderId);
+        awaitSagaStep(orderId, "FULFILLMENT");
+        return shipmentId;
     }
 
     protected String statusOf(UUID orderId) {

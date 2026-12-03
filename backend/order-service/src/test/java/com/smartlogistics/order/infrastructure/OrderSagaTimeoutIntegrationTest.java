@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Takilan saga'lar: cevap gelmeyen rezervasyon ve onaylanmayan compensation zaman asimiyla kurtarilir. */
 @SpringBootTest(properties = {
         "order.saga.reservation-timeout=2s",
+        "order.saga.shipment-timeout=3s",
         "order.saga.cancellation-timeout=5s",
         "order.saga.timeout-check-interval=200ms",
         "messaging.outbox.relay.poll-interval=100ms",
@@ -91,14 +92,58 @@ class OrderSagaTimeoutIntegrationTest extends SagaTestBase {
     }
 
     @Test
-    void answeredReservationNeverTimesOut() throws Exception {
+    void unplannedShipmentTimesOutAndFailsTheOrderAfterReleasingStock() throws Exception {
         UUID orderId = createOrder();
-
         reserved(orderId);
         awaitStatus(orderId, "CONFIRMED");
 
-        // reservation-timeout (2 sn) ve ustu gecse de FULFILLMENT adiminda zaman asimi yoktur
-        await().during(Duration.ofSeconds(4)).atMost(Duration.ofSeconds(6))
+        // Shipment Service cevap vermedi -> SHIPMENT_TIMEOUT: stok serbest birakilmali, siparis FAILED olmali
+        awaitStatus(orderId, "CANCELLATION_PENDING");
+        mvc.perform(get("/api/v1/orders/{id}/status", orderId))
+                .andExpect(jsonPath("$.failureReason").value("SHIPMENT_TIMEOUT"))
+                .andExpect(jsonPath("$.saga.status").value("COMPENSATING"));
+        List<ConsumerRecord<String, String>> requested = published(orderId, "OrderCancellationRequested", 1);
+        assertThat((String) JsonPath.read(requested.get(0).value(), "$.payload.reason")).isEqualTo("SHIPMENT_TIMEOUT");
+        assertThat((String) JsonPath.read(requested.get(0).value(), "$.payload.requestedBy"))
+                .isEqualTo("system:saga-timeout");
+
+        released(orderId);
+        awaitStatus(orderId, "FAILED");
+        List<ConsumerRecord<String, String>> failed = published(orderId, "OrderFailed", 1);
+        assertThat((String) JsonPath.read(failed.get(0).value(), "$.payload.reason")).isEqualTo("SHIPMENT_TIMEOUT");
+
+        // gec gelen ShipmentCreated hicbir sey degistirmez (Shipment, OrderCancellationRequested ile zaten iptal eder)
+        UUID late = UUID.randomUUID();
+        shipmentCreated(orderId, late);
+        UUID sentinel = released(orderId);
+        awaitProcessed(sentinel);
+        assertThat(statusOf(orderId)).isEqualTo("FAILED");
+        assertThat(jdbc.sql("SELECT shipment_id IS NULL FROM orders WHERE id = :id").param("id", orderId)
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void shipmentCompensationThatIsNeverAcknowledgedAlsoEndsFailed() throws Exception {
+        UUID orderId = createOrder();
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+        awaitStatus(orderId, "CANCELLATION_PENDING"); // SHIPMENT_TIMEOUT
+
+        awaitStatus(orderId, "FAILED"); // cancellation-timeout (5 sn) icinde onay gelmedi
+        mvc.perform(get("/api/v1/orders/{id}/status", orderId))
+                .andExpect(jsonPath("$.failureReason").value("COMPENSATION_TIMEOUT"));
+    }
+
+    @Test
+    void plannedShipmentNeverTimesOut() throws Exception {
+        UUID orderId = createOrder();
+        reserved(orderId);
+        awaitStatus(orderId, "CONFIRMED");
+        shipmentCreated(orderId);
+        awaitSagaStep(orderId, "FULFILLMENT");
+
+        // shipment-timeout (3 sn) ve ustu gecse de FULFILLMENT adiminda zaman asimi yoktur
+        await().during(Duration.ofSeconds(5)).atMost(Duration.ofSeconds(7))
                 .untilAsserted(() -> assertThat(statusOf(orderId)).isEqualTo("CONFIRMED"));
         assertThat(publishedTypes(orderId, 2)).containsExactly("OrderCreated", "OrderConfirmed");
     }

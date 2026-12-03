@@ -69,3 +69,14 @@ select order_number, failure_reason, updated_at from orders where status = 'FAIL
 `COMPENSATION_TIMEOUT` ile `FAILED` olan sipariş, stok serbest bırakılmamış olabileceği anlamına gelir. Önce Inventory'de
 (`select * from stock_reservations where order_id = '<id>'`) durumu doğrula; rezervasyon `ACTIVE` ise
 `POST /api/v1/inventory/orders/{orderId}/reservations/release` ile serbest bırak.
+
+## Sevkiyat (saga) takılmaları
+- **`SHIPMENT_TIMEOUT` ile `FAILED` olan sipariş:** Shipment Service cevap vermedi; stok serbest bırakıldı (telafi tamamlandı). Shipment servisini
+  ve `order.events.DLT`'yi kontrol et. Sevkiyat yine de geç oluştuysa `OrderCancellationRequested` ile iptal edilir; kontrol:
+  `select shipment_number, status from shipments where order_id = '<orderId>'` (shipment_db) → `CANCELLED` olmalı.
+- **`COMPENSATION_TIMEOUT` (sevkiyat telafisi):** yukarıdaki "Takılan siparişler" adımları geçerlidir; ayrıca sevkiyatın `CANCELLED` olduğunu doğrula.
+- **Sevkiyat `READY` ama sipariş `READY_FOR_SHIPMENT` değil** (veya tersi): `OrderReadyForShipment` işlenmedi olabilir →
+  `scripts/dlt.sh inspect order.events` ve `docker compose logs shipment-service | grep "Dead-lettering"`.
+- **MongoDB kapalıyken:** `POST /shipments/{id}/deliver` ve `POST /shipments/{id}/tracking` hızlıca (~2 sn) `503` döner ve **hiçbir durum değişmez**;
+  MongoDB döndüğünde istek aynen yeniden denenir. `GET /shipments/{id}/tracking` `200` + `"degraded": true` ile yalnızca yaşam döngüsünü döndürür.
+  Siparişin `OrderShipped`'a kadar olan akışı etkilenmez.

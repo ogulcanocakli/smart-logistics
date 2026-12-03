@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 class JdbcOrderRepository implements OrderRepository {
 
     private static final String ORDER_COLUMNS = "id, order_number, store_id, warehouse_id, status, failure_reason, "
-            + "cancellation_reason, idempotency_key, request_fingerprint, created_at, updated_at, version";
+            + "cancellation_reason, shipment_id, idempotency_key, request_fingerprint, created_at, updated_at, version";
 
     private static final Map<String, String> SORTABLE = Map.of("createdAt", "created_at", "updatedAt", "updated_at",
             "orderNumber", "order_number", "status", "status");
@@ -41,21 +41,23 @@ class JdbcOrderRepository implements OrderRepository {
 
     /** Siparis satiri; kalemler ve gecmis ayri yuklenir. */
     private record Row(UUID id, String orderNumber, UUID storeId, UUID warehouseId, OrderStatus status,
-                       String failureReason, String cancellationReason, String idempotencyKey, String fingerprint,
+                       String failureReason, String cancellationReason, UUID shipmentId, String idempotencyKey,
+                       String fingerprint,
                        Instant createdAt, Instant updatedAt, long version) {
 
         static Row map(ResultSet rs, int i) throws SQLException {
             return new Row(rs.getObject("id", UUID.class), rs.getString("order_number"),
                     rs.getObject("store_id", UUID.class), rs.getObject("warehouse_id", UUID.class),
                     OrderStatus.valueOf(rs.getString("status")), rs.getString("failure_reason"),
-                    rs.getString("cancellation_reason"), rs.getString("idempotency_key"),
+                    rs.getString("cancellation_reason"), rs.getObject("shipment_id", UUID.class),
+                    rs.getString("idempotency_key"),
                     rs.getString("request_fingerprint"), JdbcSupport.instant(rs, "created_at"),
                     JdbcSupport.instant(rs, "updated_at"), rs.getLong("version"));
         }
 
         Order toOrder(List<OrderItem> items, List<StatusChange> history) {
             return Order.restore(id, orderNumber, storeId, warehouseId, status, failureReason, cancellationReason,
-                    idempotencyKey, fingerprint, items, createdAt, updatedAt, version, history);
+                    shipmentId, idempotencyKey, fingerprint, items, createdAt, updatedAt, version, history);
         }
     }
 
@@ -92,13 +94,14 @@ class JdbcOrderRepository implements OrderRepository {
     public void update(Order o) {
         int rows = jdbc.sql("""
                         UPDATE orders SET status = :status, failure_reason = :failureReason,
-                                          cancellation_reason = :cancellationReason, updated_at = :updatedAt,
-                                          version = version + 1
+                                          cancellation_reason = :cancellationReason, shipment_id = :shipmentId,
+                                          updated_at = :updatedAt, version = version + 1
                          WHERE id = :id AND version = :version
                         """)
                 .param("status", o.getStatus().name())
                 .param("failureReason", o.getFailureReason(), Types.VARCHAR)
                 .param("cancellationReason", o.getCancellationReason(), Types.VARCHAR)
+                .param("shipmentId", o.getShipmentId(), Types.OTHER)
                 .param("updatedAt", JdbcSupport.ts(o.getUpdatedAt())).param("id", o.getId())
                 .param("version", o.getVersion()).update();
         if (rows == 0) {

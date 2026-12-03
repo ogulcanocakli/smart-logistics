@@ -106,6 +106,69 @@ curl -sf "$G/api/v1/inventory/$WH/$PROD" | grep -q '"availableQuantity":10' && p
 curl -sf "$G/api/v1/orders/$ORD1/status" | grep -q '"to":"CANCELLATION_PENDING"' && pass "status history records the compensation" \
   || fail "status history"
 
+# ---- Shipment (Milestone 5): siparis -> sevkiyat -> hazirlik -> sevk -> takip -> teslim ----
+wait_ship() {  # $1 shipmentId  $2 beklenen durum  $3 saniye
+  for i in $(seq 1 "${3:-30}"); do
+    st=$(curl -sf "$G/api/v1/shipments/$1" | sed -n 's/.*"status":"\([A-Z_]*\)".*/\1/p' | head -1)
+    [ "$st" = "$2" ] && return 0; sleep 1
+  done
+  echo "    (last shipment status: $st)"; return 1
+}
+ship_of() { curl -sf "$G/api/v1/shipments?orderId=$1" | sed -n 's/.*"content":\[{"id":"\([^"]*\)".*/\1/p' | head -1; }
+
+# 1) yasam dongusu: 2 adet siparis -> CONFIRMED -> sevkiyat planlanir (CREATED)
+ORD3=$(curl -sf -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' -d "$(order_body 2)" | id_of)
+wait_status "$ORD3" CONFIRMED 30 && pass "order 3 CONFIRMED" || fail "order 3 not confirmed"
+for i in $(seq 1 30); do SHP=$(ship_of "$ORD3"); [ -n "$SHP" ] && break; sleep 1; done
+[ -n "$SHP" ] && pass "saga: shipment planned by Shipment Service" || fail "no shipment for order 3"
+wait_ship "$SHP" CREATED 10 && pass "shipment CREATED (destination from the order)" || fail "shipment status"
+curl -sf "$G/api/v1/shipments/$SHP" | grep -q '"destinationCity":"Istanbul"' && pass "destination carried through OrderConfirmed" || fail "destination"
+
+# 2) hazirlik: saga FULFILLMENT'a gecince (ShipmentCreated islenince) baslatilabilir
+for i in $(seq 1 30); do
+  CODE=$(status -X POST "$G/api/v1/orders/$ORD3/prepare"); [ "$CODE" = 200 ] && break; sleep 1
+done
+[ "$CODE" = 200 ] && pass "order PREPARING (after the shipment was planned)" || fail "prepare (got $CODE)"
+[ "$(status -X POST "$G/api/v1/shipments/$SHP/dispatch" -H 'Content-Type: application/json' \
+  -d '{"carrier":"Smoke Carrier","vehiclePlate":"34 SMK 001"}')" = 409 ] && pass "dispatch before the order is ready -> 409" || fail "early dispatch"
+[ "$(status -X POST "$G/api/v1/orders/$ORD3/ready")" = 200 ] && pass "order READY_FOR_SHIPMENT" || fail "ready"
+wait_ship "$SHP" READY 30 && pass "saga: shipment READY (OrderReadyForShipment consumed)" || fail "shipment not ready"
+[ "$(status -X POST "$G/api/v1/orders/$ORD3/cancel")" = 409 ] && pass "cancelling once READY_FOR_SHIPMENT -> 409" || fail "late cancel"
+
+# 3) sevk: Shipment -> ShipmentDispatched -> Order SHIPPED
+[ "$(status -X POST "$G/api/v1/shipments/$SHP/dispatch" -H 'Content-Type: application/json' \
+  -d '{"carrier":"Smoke Carrier","vehiclePlate":"34 SMK 001","driverName":"Smoke Driver","packageCount":2}')" = 200 ] \
+  && pass "shipment dispatched" || fail "dispatch"
+wait_status "$ORD3" SHIPPED 30 && pass "saga: order SHIPPED (ShipmentDispatched consumed)" || fail "order not shipped"
+
+# 4) yolda: serbest alanli takip noktasi (MongoDB)
+[ "$(status -X POST "$G/api/v1/shipments/$SHP/tracking" -H 'Content-Type: application/json' \
+  -d '{"type":"CHECKPOINT","location":"Gebze Hub","description":"Scanned","attributes":{"temperatureC":4.5,"sealed":true}}')" = 201 ] \
+  && pass "tracking checkpoint stored (MongoDB document)" || fail "tracking checkpoint"
+
+# 5) teslim: belge MongoDB'ye, durum PostgreSQL'e; Order DELIVERED
+[ "$(status -X POST "$G/api/v1/shipments/$SHP/deliver" -H 'Content-Type: application/json' \
+  -d '{"receivedBy":"Store Manager","notes":"No damage"}')" = 200 ] && pass "shipment delivered" || fail "deliver"
+wait_status "$ORD3" DELIVERED 30 && pass "saga: order DELIVERED, saga completed" || fail "order not delivered"
+TRACK=$(curl -sf "$G/api/v1/shipments/$SHP/tracking")
+for t in SHIPMENT_CREATED READY_FOR_DISPATCH DISPATCHED CHECKPOINT DELIVERED; do
+  echo "$TRACK" | grep -q "\"type\":\"$t\"" || fail "tracking timeline misses $t"
+done
+pass "tracking timeline: lifecycle (PostgreSQL) + checkpoint (MongoDB) merged"
+echo "$TRACK" | grep -q '"receivedBy":"Store Manager"' && pass "delivery document returned with the timeline" || fail "delivery document"
+curl -sf "$G/api/v1/orders/$ORD3/status" | grep -q '"status":"COMPLETED"' && pass "saga status COMPLETED" || fail "saga status"
+
+# 6) sevkiyat olusturulamazsa (kapasite asildi) stok serbest birakilir, siparis FAILED olur
+BEFORE=$(curl -sf "$G/api/v1/inventory/$WH/$PROD" | sed -n 's/.*"availableQuantity":\([0-9.]*\).*/\1/p')
+adj -d "{\"warehouseId\":\"$WH\",\"productId\":\"$PROD\",\"type\":\"IN\",\"quantity\":20000}" >/dev/null
+ORD4=$(curl -sf -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' -d "$(order_body 10001)" | id_of)
+wait_status "$ORD4" FAILED 40 && pass "saga: shipment capacity exceeded -> stock released -> order FAILED" || fail "order 4 not failed"
+curl -sf "$G/api/v1/orders/$ORD4/status" | grep -q '"failureReason":"SHIPMENT_CREATION_FAILED"' && pass "failure reason SHIPMENT_CREATION_FAILED recorded" \
+  || fail "failure reason (shipment)"
+[ -z "$(ship_of "$ORD4")" ] && pass "no shipment was created for the failed order" || fail "unexpected shipment"
+AFTER=$(curl -sf "$G/api/v1/inventory/$WH/$PROD" | sed -n 's/.*"availableQuantity":\([0-9.]*\).*/\1/p')
+[ "${AFTER%.*}" = "$((${BEFORE%.*} + 20000))" ] && pass "compensation: reservation released (available $AFTER)" || fail "stock after shipment failure (before=$BEFORE after=$AFTER)"
+
 # ---- Events (Milestone 3): Outbox -> Kafka -> Inventory referans modeli ----
 if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   echo "Event flow (needs the Docker Compose stack in the current directory):"
@@ -135,6 +198,9 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
     --topic order.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"eventType\": ?\"OrderCancelled\".*$ORD1|$ORD1.*\"eventType\": ?\"OrderCancelled\"" \
     && pass "OrderCreated/Confirmed/Cancelled published to order.events" || fail "order.events missing order events"
+  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+    --topic shipment.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"eventType\": ?\"ShipmentDelivered\"" \
+    && pass "ShipmentCreated/Dispatched/Delivered published to shipment.events" || fail "shipment.events missing"
   curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH" >/dev/null && \
   docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
     --topic inventory.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"orderId\": ?\"$ORDER\"" \

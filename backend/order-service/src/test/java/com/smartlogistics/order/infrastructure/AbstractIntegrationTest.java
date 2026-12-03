@@ -31,8 +31,9 @@ abstract class AbstractIntegrationTest {
     static {
         POSTGRES.start();
         KAFKA.start();
-        createTopics(Topics.ORDER_EVENTS, Topics.INVENTORY_EVENTS, Topics.ORDER_EVENTS + Topics.DLT_SUFFIX,
-                Topics.INVENTORY_EVENTS + Topics.DLT_SUFFIX);
+        createTopics(Topics.ORDER_EVENTS, Topics.INVENTORY_EVENTS, Topics.SHIPMENT_EVENTS,
+                Topics.ORDER_EVENTS + Topics.DLT_SUFFIX, Topics.INVENTORY_EVENTS + Topics.DLT_SUFFIX,
+                Topics.SHIPMENT_EVENTS + Topics.DLT_SUFFIX);
     }
 
     static void createTopics(String... names) {

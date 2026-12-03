@@ -24,6 +24,7 @@ public class Order {
     private OrderStatus status;
     private String failureReason;
     private String cancellationReason;
+    private UUID shipmentId;
     private final String idempotencyKey;
     private final String requestFingerprint;
     private final List<OrderItem> items;
@@ -34,9 +35,9 @@ public class Order {
     private final List<StatusChange> unsaved = new ArrayList<>();
 
     private Order(UUID id, String orderNumber, UUID storeId, UUID warehouseId, OrderStatus status,
-                  String failureReason, String cancellationReason, String idempotencyKey, String requestFingerprint,
-                  List<OrderItem> items, Instant createdAt, Instant updatedAt, long version,
-                  List<StatusChange> history) {
+                  String failureReason, String cancellationReason, UUID shipmentId, String idempotencyKey,
+                  String requestFingerprint, List<OrderItem> items, Instant createdAt, Instant updatedAt,
+                  long version, List<StatusChange> history) {
         this.id = id;
         this.orderNumber = orderNumber;
         this.storeId = storeId;
@@ -44,6 +45,7 @@ public class Order {
         this.status = status;
         this.failureReason = failureReason;
         this.cancellationReason = cancellationReason;
+        this.shipmentId = shipmentId;
         this.idempotencyKey = idempotencyKey;
         this.requestFingerprint = requestFingerprint;
         this.items = items;
@@ -59,17 +61,17 @@ public class Order {
             throw new IllegalArgumentException("storeId and warehouseId are required");
         }
         List<OrderItem> normalized = normalize(items);
-        Order order = new Order(UUID.randomUUID(), orderNumber, storeId, warehouseId, OrderStatus.PENDING, null, null,
+        Order order = new Order(UUID.randomUUID(), orderNumber, storeId, warehouseId, OrderStatus.PENDING, null, null, null,
                 idempotencyKey, requestFingerprint, normalized, now, now, 0, new ArrayList<>());
         order.record(null, OrderStatus.PENDING, actor, "Order created", now);
         return order;
     }
 
     public static Order restore(UUID id, String orderNumber, UUID storeId, UUID warehouseId, OrderStatus status,
-                                String failureReason, String cancellationReason, String idempotencyKey,
-                                String requestFingerprint, List<OrderItem> items, Instant createdAt,
-                                Instant updatedAt, long version, List<StatusChange> history) {
-        return new Order(id, orderNumber, storeId, warehouseId, status, failureReason, cancellationReason,
+                                String failureReason, String cancellationReason, UUID shipmentId,
+                                String idempotencyKey, String requestFingerprint, List<OrderItem> items,
+                                Instant createdAt, Instant updatedAt, long version, List<StatusChange> history) {
+        return new Order(id, orderNumber, storeId, warehouseId, status, failureReason, cancellationReason, shipmentId,
                 idempotencyKey, requestFingerprint, List.copyOf(items), createdAt, updatedAt, version,
                 new ArrayList<>(history));
     }
@@ -149,6 +151,34 @@ public class Order {
         transition(OrderStatus.FAILED, actor, "Compensation failed: " + reason, now);
     }
 
+    /**
+     * Sevkiyat/yerine getirme adimi basarisiz oldu (ornegin sevkiyat olusturulamadi): rezervasyonlari serbest birakmak
+     * icin telafi baslatir. Kullanici iptalinden farki: telafi onaylaninca siparis CANCELLED degil FAILED olur.
+     */
+    public void requestCompensation(String failureReason, String actor, Instant now) {
+        if (status != OrderStatus.RESERVING_STOCK && status != OrderStatus.CONFIRMED && status != OrderStatus.PREPARING) {
+            throw new InvalidOrderTransitionException(id, status, OrderStatus.CANCELLATION_PENDING);
+        }
+        this.failureReason = failureReason;
+        transition(OrderStatus.CANCELLATION_PENDING, actor, "Compensation started: " + failureReason, now);
+    }
+
+    /** CANCELLATION_PENDING -> FAILED: hata kaynakli telafi onaylandi (stok serbest birakildi). */
+    public void completeCompensation(String actor, Instant now) {
+        transition(OrderStatus.FAILED, actor, "Stock released after failure: " + failureReason, now);
+    }
+
+    /** true: iptal sureci bir kullanici iptali degil, hata kaynakli telafidir (sonuc FAILED). */
+    public boolean isFailureCompensation() {
+        return status == OrderStatus.CANCELLATION_PENDING && failureReason != null;
+    }
+
+    /** Planlanan sevkiyatin kimligini kaydeder (durum degistirmez). */
+    public void attachShipment(UUID shipmentId, Instant now) {
+        this.shipmentId = shipmentId;
+        this.updatedAt = now;
+    }
+
     // ---------------------------------------------------------------- operasyon adimlari
 
     public void startPreparation(String actor, Instant now) {
@@ -209,6 +239,7 @@ public class Order {
     public OrderStatus getStatus() { return status; }
     public String getFailureReason() { return failureReason; }
     public String getCancellationReason() { return cancellationReason; }
+    public UUID getShipmentId() { return shipmentId; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestFingerprint() { return requestFingerprint; }
     public List<OrderItem> getItems() { return items; }

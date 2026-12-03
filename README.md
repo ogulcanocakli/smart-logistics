@@ -3,14 +3,14 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–4** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–5** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
 ## Teknoloji
-Java 21 · Spring Boot 4.2 · Spring Cloud Gateway 2026.0 · PostgreSQL 17 · Flyway · Redis · Apache Kafka (KRaft) ·
+Java 21 · Spring Boot 4.2 · Spring Cloud Gateway 2026.0 · PostgreSQL 17 · MongoDB 7 · Flyway · Redis · Apache Kafka (KRaft) ·
 RabbitMQ · Docker Compose · Testcontainers · springdoc-openapi
-(Planlanan: MongoDB, Elasticsearch, Angular, Prometheus/Grafana/Jaeger, Kubernetes)
+(Planlanan: Elasticsearch, Angular, Prometheus/Grafana/Jaeger, Kubernetes)
 
 ## Mimari
 ```mermaid
@@ -25,6 +25,11 @@ flowchart LR
     OR --> PG4[(order_db)]
     OR -. OrderCreated .-> K[(Kafka)]
     K -. InventoryReserved/Failed .-> OR
+    GW --> SH[Shipment Service]
+    SH --> PG5[(shipment_db)]
+    SH --> MG[(MongoDB)]
+    K -. OrderConfirmed .-> SH
+    SH -. ShipmentCreated/Dispatched/Delivered .-> K
     IV --> PG3[(inventory_db)]
     IV -. okuma cache .-> RD[(Redis)]
     PR -. event .-> K
@@ -52,6 +57,7 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
 | Order Swagger UI | http://localhost:8084/swagger-ui.html |
+| Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
 | RabbitMQ yönetim | http://localhost:15672 |
 
 ## API (Gateway üzerinden)
@@ -68,12 +74,16 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 - `GET /api/v1/orders/{id}/status` (durum, saga adımı, geçiş geçmişi), `POST /api/v1/orders/{id}/cancel`
 - `POST /api/v1/orders/{id}/prepare`, `POST /api/v1/orders/{id}/ready` (depo operatörü adımları)
 - `GET/POST /api/v1/stores` (siparişi veren mağazalar)
+- `GET /api/v1/shipments` (`status`, `orderId` filtreli), `GET /api/v1/shipments/{id}`
+- `POST /api/v1/shipments/{id}/dispatch` (yalnızca sipariş hazırlandıktan sonra), `POST /api/v1/shipments/{id}/deliver`
+- `GET /api/v1/shipments/{id}/tracking` (yaşam döngüsü + serbest takip noktaları + teslimat belgesi), `POST /api/v1/shipments/{id}/tracking`
 
 Listeler `page`, `size`, `sort` (`createdAt,desc`) ve `q` aramasını destekler. Hatalar RFC 9457 Problem Details döner.
 
 ## Sipariş akışı (Saga)
-Order Service süreci yönetir: sipariş → stok rezervasyonu → `CONFIRMED`, yetersiz stokta `FAILED`, iptalde stok serbest bırakma
-(compensation) → `CANCELLED`. Cevap vermeyen servisler zaman aşımıyla kurtarılır. Diyagramlar:
+Order Service süreci yönetir: sipariş → stok rezervasyonu → `CONFIRMED` → sevkiyat planlama → hazırlık → sevk → teslim (`DELIVERED`).
+Yetersiz stokta `FAILED`, kullanıcı iptalinde stok serbest bırakma (compensation) → `CANCELLED`, sevkiyat oluşturulamazsa (ör. kapasite)
+stok serbest bırakılıp `FAILED`. Cevap vermeyen servisler zaman aşımıyla kurtarılır. Diyagramlar:
 [`docs/architecture/order-saga.md`](docs/architecture/order-saga.md) · Karar: [ADR-007](docs/adr/007-saga-orchestration.md)
 ```bash
 # örnek (gateway üzerinden): sipariş ver, sonucu izle
@@ -106,8 +116,8 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 2 — Inventory Core | ✅ |
 | 3 — Messaging Foundation (Outbox/Inbox) | ✅ |
 | 4 — Order & Saga | ✅ |
-| 5 — Shipment | ⏳ sıradaki |
-| 6 — Identity & Notifications | ⏳ |
+| 5 — Shipment | ✅ |
+| 6 — Identity & Notifications | ⏳ sıradaki |
 | 7 — Search & Reporting | ⏳ |
 | 8 — Angular Dashboard | ⏳ |
 | 9 — Production Readiness | ⏳ |
@@ -116,6 +126,7 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 - Kimlik doğrulama/yetkilendirme henüz yok (Milestone 6); API'ler korumasızdır, yalnızca yerel kullanım içindir.
 - RabbitMQ Compose'da çalışır fakat henüz kullanılmaz (Milestone 6); Redis yalnızca Inventory okuma cache'i.
 - Inventory, ürün/depo kimliklerini henüz doğrulamada kullanmaz; referans tablolarını event'lerden besler (bkz. mimari özet).
-- Saga şu an stok rezervasyonu ve iptali kapsar; sevkiyat adımları Milestone 5'te. Depo seçimi istemcidedir (depo eşleştirme yok).
+- Depo seçimi istemcidedir (depo eşleştirme yok); sipariş başına tek sevkiyat; teslimat başarısızlığı/iade yok; taşıyıcı/araç simülasyondur.
+- Operatör adımları (`prepare`, `ready`, `dispatch`, `deliver`) kimlik/rol denetimsizdir (Milestone 6).
 - Mesajlaşma at-least-once'tır (exactly-once değil); izleme/metrik ve alarmlar Milestone 9'da.
 - CI pipeline Milestone 9'da eklenecek.

@@ -18,8 +18,28 @@ public final class OrderEvents {
                                List<OrderItem> items) {
     }
 
-    /** Stok rezerve edildi, siparis onaylandi. (Shipment Service Milestone 5'te bunu kullanir.) */
-    public record OrderConfirmed(UUID orderId, String orderNumber, UUID warehouseId) {
+    /**
+     * Stok rezerve edildi, siparis onaylandi. Shipment Service bunu tuketip sevkiyat planlar (komut adli bir
+     * "ShipmentRequested" event'i yoktur; talep bu event'in kendisidir). Teslimat noktasi ve kalemler Shipment'in
+     * baska servise gitmeden sevkiyati olusturabilmesi icin tasinir.
+     *
+     * <p>Surum notu: storeId/storeCode/storeName/storeCity/items alanlari v1'e SONRADAN eklenen opsiyonel alanlardir
+     * (geriye uyumlu degisiklik); eski tuketiciler yok sayar, yeni alanlari bekleyen tuketici eksikse null gorur.
+     */
+    public record OrderConfirmed(UUID orderId, String orderNumber, UUID warehouseId, UUID storeId, String storeCode,
+                                 String storeName, String storeCity, List<OrderItem> items) {
+    }
+
+    /** Depo operatoru siparisi hazirladi (READY_FOR_SHIPMENT). Shipment bunu tuketip sevkiyati sevke hazir isaretler. */
+    public record OrderReadyForShipment(UUID orderId, String orderNumber, UUID shipmentId) {
+    }
+
+    /** Sevkiyat depodan cikti (Shipment'in ShipmentDispatched event'inden turetilir). */
+    public record OrderShipped(UUID orderId, String orderNumber, UUID shipmentId) {
+    }
+
+    /** Siparis teslim edildi (Shipment'in ShipmentDelivered event'inden turetilir). */
+    public record OrderDelivered(UUID orderId, String orderNumber, UUID shipmentId) {
     }
 
     /** Siparis basarisiz oldu (ornegin stok yetersiz). Rezervasyon olusmadigi icin compensation gerekmez. */

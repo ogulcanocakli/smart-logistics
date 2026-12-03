@@ -34,6 +34,10 @@ spring:
               uri: ${ORDER_SERVICE_URL:http://localhost:8084}
               predicates:
                 - Path=/api/v1/orders/**,/api/v1/stores/**
+            - id: shipment-service
+              uri: ${SHIPMENT_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/shipments/**
           httpclient:
             connect-timeout: 2000
             response-timeout: 10s

@@ -6,6 +6,7 @@ import com.smartlogistics.events.Topics;
 import com.smartlogistics.messaging.OutboxEventPublisher;
 import com.smartlogistics.order.application.port.OrderEventPublisher;
 import com.smartlogistics.order.domain.model.Order;
+import com.smartlogistics.order.domain.model.Store;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -28,16 +29,14 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
 
     @Override
     public void orderCreated(Order o) {
-        List<OrderEvents.OrderItem> items = o.getItems().stream()
-                .map(i -> new OrderEvents.OrderItem(i.productId(), i.quantity(), i.unit())).toList();
         publish(o, EventTypes.ORDER_CREATED, new OrderEvents.OrderCreated(o.getId(), o.getOrderNumber(),
-                o.getStoreId(), o.getWarehouseId(), items));
+                o.getStoreId(), o.getWarehouseId(), items(o)));
     }
 
     @Override
-    public void orderConfirmed(Order o) {
-        publish(o, EventTypes.ORDER_CONFIRMED,
-                new OrderEvents.OrderConfirmed(o.getId(), o.getOrderNumber(), o.getWarehouseId()));
+    public void orderConfirmed(Order o, Store store) {
+        publish(o, EventTypes.ORDER_CONFIRMED, new OrderEvents.OrderConfirmed(o.getId(), o.getOrderNumber(),
+                o.getWarehouseId(), o.getStoreId(), store.code(), store.name(), store.city(), items(o)));
     }
 
     @Override
@@ -55,5 +54,28 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
     public void orderCancelled(Order o) {
         publish(o, EventTypes.ORDER_CANCELLED,
                 new OrderEvents.OrderCancelled(o.getId(), o.getOrderNumber(), o.getCancellationReason()));
+    }
+
+    @Override
+    public void readyForShipment(Order o) {
+        publish(o, EventTypes.ORDER_READY_FOR_SHIPMENT,
+                new OrderEvents.OrderReadyForShipment(o.getId(), o.getOrderNumber(), o.getShipmentId()));
+    }
+
+    @Override
+    public void orderShipped(Order o) {
+        publish(o, EventTypes.ORDER_SHIPPED,
+                new OrderEvents.OrderShipped(o.getId(), o.getOrderNumber(), o.getShipmentId()));
+    }
+
+    @Override
+    public void orderDelivered(Order o) {
+        publish(o, EventTypes.ORDER_DELIVERED,
+                new OrderEvents.OrderDelivered(o.getId(), o.getOrderNumber(), o.getShipmentId()));
+    }
+
+    private static List<OrderEvents.OrderItem> items(Order o) {
+        return o.getItems().stream()
+                .map(i -> new OrderEvents.OrderItem(i.productId(), i.quantity(), i.unit())).toList();
     }
 }

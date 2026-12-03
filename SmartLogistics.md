@@ -1482,13 +1482,13 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 5 — Shipment
 
-- [ ] Shipment domain.
-- [ ] Shipment API.
-- [ ] Shipment creation event.
-- [ ] Dispatch / delivery.
-- [ ] Tracking history.
-- [ ] MongoDB dokümanları.
-- [ ] Order ile event entegrasyonu.
+- [x] Shipment domain.
+- [x] Shipment API.
+- [x] Shipment creation event.
+- [x] Dispatch / delivery.
+- [x] Tracking history.
+- [x] MongoDB dokümanları.
+- [x] Order ile event entegrasyonu.
 
 **Kabul kriteri:** Onaylanan sipariş için sevkiyat oluşturulabilmeli ve teslimata kadar takip edilebilmeli.
 
@@ -1776,7 +1776,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Inventory rezervasyon akışı tamamlandı.
 - [x] Kafka Outbox / Inbox tamamlandı.
 - [x] Order Saga tamamlandı.
-- [ ] Shipment akışı tamamlandı.
+- [x] Shipment akışı tamamlandı.
 - [ ] Identity ve authorization tamamlandı.
 - [ ] Notification kuyruğu tamamlandı.
 - [ ] Search ve Reporting tamamlandı.
@@ -1785,11 +1785,11 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–4 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 5 — Shipment.  
-**Sonraki iş:** Shipment Service (domain, API, dispatch/delivery, tracking), MongoDB takip dokümanları, `READY_FOR_SHIPMENT → ShipmentRequested → ShipmentCreated` saga adımı ve sevkiyat başarısızlığında compensation.
+**Mevcut durum:** Milestone 0–5 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 6 — Identity & Notifications.  
+**Sonraki iş:** Identity Service (kullanıcı/rol/permission, JWT, refresh token), Gateway güvenliği, RabbitMQ bildirim kuyruğu (retry/DLQ, mock e-posta adapter'ı) ve mevcut tüm servis endpoint'lerine yetkilendirme.
 
-**Uygulama notları (Milestone 0–4):**
+**Uygulama notları (Milestone 0–5):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
@@ -1809,6 +1809,15 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
     (`order.saga.*`).
   - Inventory: `OrderCreated`/`OrderCancellationRequested` tüketir; kullanılamaz depo/ürün (referans modeli, yalnızca BİLİNEN kayıtlar)
     `InventoryReservationFailed` olarak sonuçlanır.
+- Shipment (Milestone 5): `shipment-service` (port 8085, `shipment_db` PostgreSQL + `shipment_db` MongoDB), ADR-009, ADR-007 uzantısı. Blueprint'ten sapmalar/eklemeler:
+  - `ShipmentRequested` kullanılmadı (komut adı yasağı): sevkiyatı `OrderConfirmed` tetikler (teslimat noktası + kalemler eklendi; v1'e geriye uyumlu alan ekleme).
+    Eklenen event'ler: `OrderReadyForShipment`, `OrderShipped`, `OrderDelivered`, `ShipmentCreationFailed`, `ShipmentCancelled`.
+  - Saga'ya `SHIPMENT_CREATION` adımı (kendi zaman aşımı) ve hata kaynaklı telafi eklendi: sevkiyat oluşturulamazsa stok serbest bırakılır, sipariş `FAILED` olur.
+    Sevkiyat durumları: `CREATED → READY → DISPATCHED → DELIVERED` (+ `CANCELLED`); `READY`, `OrderReadyForShipment` ile olur ve sevk yalnızca `READY`'ye yapılır.
+  - PostgreSQL: `shipments`, `shipment_items`, `shipment_status_history` (yetkili durum). MongoDB: `shipment_tracking_events` (sevkiyat başına tek doküman,
+    serbest `attributes`), `delivery_documents`. Yaşam döngüsü MongoDB'ye yazılmaz; tracking API'si ikisini birleştirir.
+  - Paket/koli bilgisi yalnızca `packageCount` olarak tutulur; taşıyıcı/araç sevk anında girilen simülasyon verisidir. Kapasite kuralı basit bir simülasyondur.
+  - Ek endpoint: `POST /shipments/{id}/tracking` (serbest alanlı takip noktası).
 - Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
   - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.

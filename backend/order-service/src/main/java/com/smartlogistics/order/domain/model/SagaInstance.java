@@ -42,10 +42,26 @@ public class SagaInstance {
         return new SagaInstance(id, orderId, step, status, startedAt, updatedAt, deadlineAt, version);
     }
 
-    /** Stok rezerve edildi: siparis onaylandi, saga yerine getirme adimina gecer (zaman asimi yok). */
-    public void reservationConfirmed(Instant now) {
+    /** Stok rezerve edildi: siparis onaylandi; sevkiyatin planlanmasi {@code shipmentDeadline}'a kadar beklenir. */
+    public void reservationConfirmed(Instant shipmentDeadline, Instant now) {
+        this.step = SagaStep.SHIPMENT_CREATION;
+        this.status = SagaStatus.RUNNING;
+        this.deadlineAt = shipmentDeadline;
+        this.updatedAt = now;
+    }
+
+    /** Sevkiyat planlandi: saga yerine getirme adimina gecer (hazirlik/sevk/teslim; zaman asimi yok). */
+    public void shipmentCreated(Instant now) {
         this.step = SagaStep.FULFILLMENT;
         this.status = SagaStatus.RUNNING;
+        this.deadlineAt = null;
+        this.updatedAt = now;
+    }
+
+    /** Siparis teslim edildi: saga basariyla tamamlandi. */
+    public void completed(Instant now) {
+        this.step = SagaStep.FULFILLMENT;
+        this.status = SagaStatus.COMPLETED;
         this.deadlineAt = null;
         this.updatedAt = now;
     }

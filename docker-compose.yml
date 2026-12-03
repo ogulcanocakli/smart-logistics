@@ -129,6 +129,27 @@ services:
       start_period: 20s
     networks: [smartlogistics]
 
+  mongodb:
+    # Esnek takip dokumanlari ve teslimat belgeleri (Shipment Service). ADR-009: sevkiyatin kendisi PostgreSQL'dedir.
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+      SHIPMENT_MONGO_PASSWORD: ${SHIPMENT_MONGO_PASSWORD:?set SHIPMENT_MONGO_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+      - ./infrastructure/mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    networks: [smartlogistics]
+
   # ======================= Uygulama servisleri =======================
   product-service:
     <<: *spring-service
@@ -254,6 +275,39 @@ services:
       retries: 20
       start_period: 40s
 
+  shipment-service:
+    <<: *spring-service
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/spring-service.Dockerfile
+      args:
+        SERVICE: shipment-service
+    image: smartlogistics/shipment-service:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      SERVER_PORT: 8085
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SHIPMENT_DB_URL: jdbc:postgresql://postgres:5432/shipment_db
+      SHIPMENT_DB_USER: shipment_user
+      SHIPMENT_DB_PASSWORD: ${SHIPMENT_DB_PASSWORD}
+      SHIPMENT_MONGO_URI: mongodb://shipment_user:${SHIPMENT_MONGO_PASSWORD}@mongodb:27017/shipment_db?authSource=shipment_db&serverSelectionTimeoutMS=2000&connectTimeoutMS=2000&socketTimeoutMS=5000
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
   gateway-service:
     <<: *spring-service
     build:
@@ -271,12 +325,15 @@ services:
         condition: service_healthy
       order-service:
         condition: service_healthy
+      shipment-service:
+        condition: service_healthy
     environment:
       SERVER_PORT: 8080
       PRODUCT_SERVICE_URL: http://product-service:8081
       WAREHOUSE_SERVICE_URL: http://warehouse-service:8082
       INVENTORY_SERVICE_URL: http://inventory-service:8083
       ORDER_SERVICE_URL: http://order-service:8084
+      SHIPMENT_SERVICE_URL: http://shipment-service:8085
       GATEWAY_CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:4200}
     ports:
       - "127.0.0.1:8080:8080"
@@ -296,3 +353,4 @@ volumes:
   redis-data:
   kafka-data:
   rabbitmq-data:
+  mongo-data:

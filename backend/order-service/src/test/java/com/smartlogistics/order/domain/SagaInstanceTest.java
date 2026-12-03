@@ -34,19 +34,38 @@ class SagaInstanceTest {
         assertThat(s.isOverdue(T0.plusSeconds(119))).isFalse();
         assertThat(s.isOverdue(T0.plusSeconds(121))).isTrue();
 
-        s.reservationConfirmed(T0.plusSeconds(10));
+        s.reservationConfirmed(T0.plusSeconds(200), T0.plusSeconds(10));
+        assertThat(s.isOverdue(T0.plusSeconds(199))).isFalse();
+        assertThat(s.isOverdue(T0.plusSeconds(201))).as("shipment planning has its own deadline").isTrue();
+
+        s.shipmentCreated(T0.plusSeconds(20));
         assertThat(s.isOverdue(T0.plusSeconds(999))).as("no deadline once fulfilling").isFalse();
     }
 
     @Test
-    void confirmationMovesToFulfillmentWithoutDeadline() {
+    void reservationMovesToShipmentPlanningWithANewDeadline() {
         SagaInstance s = started();
 
-        s.reservationConfirmed(T0.plusSeconds(1));
+        s.reservationConfirmed(T0.plusSeconds(240), T0.plusSeconds(1));
 
+        assertThat(s.getStep()).isEqualTo(SagaStep.SHIPMENT_CREATION);
+        assertThat(s.getStatus()).isEqualTo(SagaStatus.RUNNING);
+        assertThat(s.getDeadlineAt()).isEqualTo(T0.plusSeconds(240));
+    }
+
+    @Test
+    void plannedShipmentMovesToFulfillmentAndDeliveryCompletesTheSaga() {
+        SagaInstance s = started();
+        s.reservationConfirmed(T0.plusSeconds(240), T0.plusSeconds(1));
+
+        s.shipmentCreated(T0.plusSeconds(2));
         assertThat(s.getStep()).isEqualTo(SagaStep.FULFILLMENT);
         assertThat(s.getStatus()).isEqualTo(SagaStatus.RUNNING);
         assertThat(s.getDeadlineAt()).isNull();
+
+        s.completed(T0.plusSeconds(3));
+        assertThat(s.getStatus()).isEqualTo(SagaStatus.COMPLETED);
+        assertThat(s.getStatus().isFinished()).isTrue();
     }
 
     @Test

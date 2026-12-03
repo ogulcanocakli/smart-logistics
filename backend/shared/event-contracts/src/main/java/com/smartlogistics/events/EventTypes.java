@@ -23,6 +23,15 @@ public final class EventTypes {
     public static final String ORDER_FAILED = "OrderFailed";
     public static final String ORDER_CANCELLATION_REQUESTED = "OrderCancellationRequested";
     public static final String ORDER_CANCELLED = "OrderCancelled";
+    public static final String ORDER_READY_FOR_SHIPMENT = "OrderReadyForShipment";
+    public static final String ORDER_SHIPPED = "OrderShipped";
+    public static final String ORDER_DELIVERED = "OrderDelivered";
+
+    public static final String SHIPMENT_CREATED = "ShipmentCreated";
+    public static final String SHIPMENT_CREATION_FAILED = "ShipmentCreationFailed";
+    public static final String SHIPMENT_DISPATCHED = "ShipmentDispatched";
+    public static final String SHIPMENT_DELIVERED = "ShipmentDelivered";
+    public static final String SHIPMENT_CANCELLED = "ShipmentCancelled";
 
     private EventTypes() {
     }

@@ -12,6 +12,12 @@ flowchart LR
     GW --> IV[inventory-service :8083]
     GW --> OR[order-service :8084]
     OR --> PG4[(PostgreSQL<br/>order_db)]
+    GW --> SH[shipment-service :8085]
+    SH --> PG5[(PostgreSQL<br/>shipment_db)]
+    SH --> MG[(MongoDB<br/>shipment_db)]
+    SH -. outbox .-> K
+    K -. order events .-> SH
+    K -. shipment events .-> OR
     OR -. outbox .-> K
     K -. inventory events .-> OR
     K -. order events .-> IV
@@ -28,7 +34,7 @@ flowchart LR
 Kesik çizgili bileşen (RabbitMQ) Docker Compose'da ayakta ama henüz hiçbir servis tarafından kullanılmıyor (Milestone 6).
 Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma cache'i olarak kullanılır.
 
-## Tamamlanan (Milestone 0–4)
+## Tamamlanan (Milestone 0–5)
 - Gateway: route'lar, CORS, `X-Correlation-Id`, `Location` header yeniden yazımı.
 - Product / Warehouse: CRUD, Flyway, Problem Details, OpenAPI, Testcontainers testleri.
 - Servis başına ayrı PostgreSQL database + kullanıcı.
@@ -39,6 +45,9 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
 - Order & Saga (Milestone 4, [ADR-007](../adr/007-saga-orchestration.md), [diyagramlar](order-saga.md)): Order Service saga orchestrator;
   `OrderCreated → InventoryReserved/InventoryReservationFailed → CONFIRMED/FAILED`, iptalde `OrderCancellationRequested → InventoryReleased → CANCELLED`.
   Durum makinesi + geçiş geçmişi, saga zaman aşımları, sürüm kontrollü güncellemeler, `Idempotency-Key`.
+- Shipment (Milestone 5, [ADR-009](../adr/009-postgresql-and-mongodb-boundaries.md)): sevkiyat PostgreSQL'de (durum + yetkili geçmiş, Outbox),
+  esnek takip noktaları ve teslimat belgesi MongoDB'de; `GET /shipments/{id}/tracking` ikisini birleştirir. Saga'ya `SHIPMENT_CREATION` adımı
+  ve hata kaynaklı telafi (`FAILED`) eklendi (ADR-007 uzantısı); sevkiyat `OrderConfirmed` ile planlanır, `OrderReadyForShipment` ile `READY` olur.
 - Inventory: stok bakiyesi, hareket defteri (ledger), atomik rezervasyon, idempotency ve Redis cache-aside okuma
   (karar: [ADR-008](../adr/008-inventory-concurrency-control.md)).
 
@@ -53,8 +62,11 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
 - Rezervasyonda `expires_at`/süre aşımı, `TRANSFER` hareketi, minimum stok uyarısı ve `CONSUMED` geçişi (Shipment, Milestone 5) henüz yok.
 - Reconciliation job yok; defter toplamı ↔ bakiye kontrolü testlerde yapılır (`StockMovementRepository.totals`).
 - Gateway'de rate limiting ve circuit breaker henüz yok.
-- Saga şu an yalnızca stok rezervasyonu ve iptalini kapsar; `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler,
-  `SHIPPED`/`DELIVERED` ve sevkiyat adımları Milestone 5'te Shipment event'leriyle bağlanacak.
+- `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler (kimlik/rol denetimi Milestone 6'da); `SHIPPED`/`DELIVERED` Shipment
+  event'lerinden gelir. Taşıyıcı ve araç bilgileri simülasyondur (sevk anında elle girilir); canlı konum sağlayıcısı yoktur.
+- Sevkiyat kapasite kuralı basit bir simülasyondur (`shipment.max-total-quantity`, toplam miktar); gerçek taşıma planlaması yoktur.
+- Teslimat başarısızlığı, iade ve sevkiyat bölme (birden çok sevkiyat/sipariş) yoktur: sipariş başına tek sevkiyat.
+- MongoDB düşerse takip noktası ekleme ve teslim hızlıca `503` döner (durum değişmez), `GET /tracking` yalnızca yaşam döngüsüyle `degraded: true` döner; Order saga'sının geri kalanı etkilenmez.
 - Depo eşleştirme yok: sipariş istemcinin verdiği `warehouseId`'yi kullanır; stok yetersizse sipariş `FAILED` olur (başka depoyu deneme yok).
 - Order Service ürün/depo varlığını doğrulamaz; kullanılamaz depo/ürün Inventory tarafında `InventoryReservationFailed` olarak sonuçlanır.
 - Sevkiyat başladıktan sonra iptal desteklenmez (ayrı iade süreci kapsam dışı).

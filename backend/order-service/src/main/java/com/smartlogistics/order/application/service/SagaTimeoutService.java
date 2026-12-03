@@ -36,6 +36,7 @@ public class SagaTimeoutService {
     private static final Logger log = LoggerFactory.getLogger(SagaTimeoutService.class);
     static final String ACTOR_TIMEOUT = "system:saga-timeout";
     public static final String REASON_RESERVATION_TIMEOUT = "RESERVATION_TIMEOUT";
+    public static final String REASON_SHIPMENT_TIMEOUT = "SHIPMENT_TIMEOUT";
     public static final String REASON_COMPENSATION_TIMEOUT = "COMPENSATION_TIMEOUT";
     private static final int BATCH = 50;
 
@@ -43,15 +44,18 @@ public class SagaTimeoutService {
     private final SagaRepository sagas;
     private final OrderEventPublisher events;
     private final SagaProperties properties;
+    private final OrderSagaService sagaService;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public SagaTimeoutService(OrderRepository orders, SagaRepository sagas, OrderEventPublisher events,
-                              SagaProperties properties, PlatformTransactionManager txManager, Clock clock) {
+                              SagaProperties properties, OrderSagaService sagaService,
+                              PlatformTransactionManager txManager, Clock clock) {
         this.orders = orders;
         this.sagas = sagas;
         this.events = events;
         this.properties = properties;
+        this.sagaService = sagaService;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
     }
@@ -61,7 +65,7 @@ public class SagaTimeoutService {
         Instant now = Instant.now(clock);
         int handled = 0;
         for (UUID orderId : sagas.findOverdueOrderIds(SagaStatus.RUNNING, now, BATCH)) {
-            handled += safely(orderId, () -> timeoutReservation(orderId));
+            handled += safely(orderId, () -> timeoutRunningStep(orderId));
         }
         for (UUID orderId : sagas.findOverdueOrderIds(SagaStatus.COMPENSATING, now, BATCH)) {
             handled += safely(orderId, () -> timeoutCompensation(orderId));
@@ -81,22 +85,32 @@ public class SagaTimeoutService {
         }
     }
 
-    private boolean timeoutReservation(UUID orderId) {
+    /** RUNNING saga'nin suresi doldu: hangi adimda takildigina gore telafi baslatilir. */
+    private boolean timeoutRunningStep(UUID orderId) {
         return Boolean.TRUE.equals(tx.execute(status -> {
             Instant now = Instant.now(clock);
             SagaInstance saga = sagas.findByOrderId(orderId).orElse(null);
             Order order = orders.findById(orderId).orElse(null);
-            if (saga == null || order == null || !saga.isOverdue(now) || saga.getStatus() != SagaStatus.RUNNING
-                    || saga.getStep() != SagaStep.STOCK_RESERVATION || order.getStatus() != OrderStatus.RESERVING_STOCK) {
+            if (saga == null || order == null || !saga.isOverdue(now) || saga.getStatus() != SagaStatus.RUNNING) {
                 return false; // bu arada cevap geldi
             }
-            order.requestCancellation(REASON_RESERVATION_TIMEOUT, ACTOR_TIMEOUT, now);
-            saga.compensating(now.plus(properties.cancellationTimeout()), now);
-            orders.update(order);
-            sagas.update(saga);
-            events.cancellationRequested(order, REASON_RESERVATION_TIMEOUT, ACTOR_TIMEOUT);
-            log.warn("Reservation timed out for order {}; compensation started", orderId);
-            return true;
+            if (saga.getStep() == SagaStep.STOCK_RESERVATION && order.getStatus() == OrderStatus.RESERVING_STOCK) {
+                // Cevap kaybolmus veya rezervasyon gec tamamlanabilir: ne olursa olsun serbest birakilsin.
+                order.requestCancellation(REASON_RESERVATION_TIMEOUT, ACTOR_TIMEOUT, now);
+                saga.compensating(now.plus(properties.cancellationTimeout()), now);
+                orders.update(order);
+                sagas.update(saga);
+                events.cancellationRequested(order, REASON_RESERVATION_TIMEOUT, ACTOR_TIMEOUT);
+                log.warn("Reservation timed out for order {}; compensation started", orderId);
+                return true;
+            }
+            if (saga.getStep() == SagaStep.SHIPMENT_CREATION && order.getStatus() == OrderStatus.CONFIRMED) {
+                // Sevkiyat planlanamadi: stok serbest birakilir (gec olusan sevkiyat OrderCancellationRequested ile iptal edilir).
+                sagaService.startShipmentCompensation(order, saga, REASON_SHIPMENT_TIMEOUT, ACTOR_TIMEOUT);
+                log.warn("Shipment planning timed out for order {}; compensation started", orderId);
+                return true;
+            }
+            return false;
         }));
     }
 

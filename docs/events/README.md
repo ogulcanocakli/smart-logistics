@@ -58,8 +58,8 @@ Hassas veri (parola, token, kişisel veri) payload'a konmaz; payload yalnızca t
 | `product.events` | Product | Inventory (referans modeli) | Search, Reporting |
 | `warehouse.events` | Warehouse | Inventory (referans modeli) | Reporting |
 | `inventory.events` | Inventory | Order (saga) | Search, Reporting |
-| `order.events` | Order | Inventory (saga) | Shipment (M5), Search, Reporting, Notification |
-| `shipment.events` | — (M5) | — | Order, Search, Reporting |
+| `order.events` | Order | Inventory (saga), Shipment (saga) | Search, Reporting, Notification |
+| `shipment.events` | Shipment | Order (saga) | Search, Reporting, Notification |
 
 ## Event'ler (hepsi `eventVersion: 1`)
 
@@ -97,10 +97,32 @@ Tüketici bilinmeyen `reason` değerine dayanıklı olmalıdır.
 | Event | Ne zaman | Payload |
 |---|---|---|
 | `OrderCreated` | Sipariş kaydedildi, saga başladı; Inventory rezerve eder | `orderId, orderNumber, storeId, warehouseId, items[{productId, quantity, unit}]` |
-| `OrderConfirmed` | Stok rezerve edildi (`CONFIRMED`) | `orderId, orderNumber, warehouseId` |
-| `OrderFailed` | `RESERVING_STOCK → FAILED` (reason: `INSUFFICIENT_STOCK`, …) veya `CANCELLATION_PENDING → FAILED` (`COMPENSATION_TIMEOUT`) | `orderId, orderNumber, reason, detail` |
+| `OrderConfirmed` | Stok rezerve edildi (`CONFIRMED`). **Shipment bunu tüketip sevkiyatı planlar** | `orderId, orderNumber, warehouseId, storeId, storeCode, storeName, storeCity, items[{productId, quantity, unit}]` |
+| `OrderFailed` | `RESERVING_STOCK → FAILED` (`INSUFFICIENT_STOCK`, …) veya `CANCELLATION_PENDING → FAILED` (`SHIPMENT_CREATION_FAILED` / `SHIPMENT_TIMEOUT` telafisi tamamlandı, ya da `COMPENSATION_TIMEOUT`) | `orderId, orderNumber, reason, detail` |
 | `OrderCancellationRequested` | İptal başladı: Inventory rezervasyonları serbest bırakmalı ve `InventoryReleased` ile onaylamalı | `orderId, warehouseId, reason, requestedBy` (`api` veya `system:saga-timeout`) |
 | `OrderCancelled` | Compensation onaylandı, iptal tamamlandı | `orderId, orderNumber, reason` |
+| `OrderReadyForShipment` | Depo operatörü hazırladı (`READY_FOR_SHIPMENT`); Shipment sevkiyatı `READY` yapar | `orderId, orderNumber, shipmentId` |
+| `OrderShipped` | `SHIPPED` (Shipment'in `ShipmentDispatched`'ından türer) | `orderId, orderNumber, shipmentId` |
+| `OrderDelivered` | `DELIVERED` (Shipment'in `ShipmentDelivered`'ından türer) | `orderId, orderNumber, shipmentId` |
+
+`OrderCancellationRequested.reason` değerleri: kullanıcı gerekçesi (serbest metin), `RESERVATION_TIMEOUT`, `SHIPMENT_CREATION_FAILED`, `SHIPMENT_TIMEOUT`.
+Hata kaynaklı telafiler (`SHIPMENT_*`) sonunda `OrderFailed` ile biter; kullanıcı iptali ve `RESERVATION_TIMEOUT` `OrderCancelled` ile.
+
+**Sürüm politikası örneği:** `OrderConfirmed` v1'e `storeId, storeCode, storeName, storeCity, items` alanları sonradan eklendi. Bunlar
+opsiyonel/ek alanlar olduğu için sürüm artmadı; eski bir yayıncıdan gelen eksik alanlı mesaj Shipment'ta `ShipmentCreationFailed(INVALID_REQUEST)`
+olarak sonuçlanır (DLT'ye gitmez).
+
+### `shipment.events` — aggregate: `Shipment` (key = `shipmentId`; `ShipmentCreationFailed` için `orderId`)
+| Event | Ne zaman | Payload |
+|---|---|---|
+| `ShipmentCreated` | `OrderConfirmed` için sevkiyat planlandı (siparişe tekrar `OrderConfirmed` gelirse mevcut sevkiyat için yeniden duyurulur) | `shipmentId, shipmentNumber, orderId, warehouseId` |
+| `ShipmentCreationFailed` | Sevkiyat iş kuralı nedeniyle planlanamadı (teknik hata değil; saga sonucu) | `orderId, reason, detail` — `reason`: `CAPACITY_EXCEEDED`, `INVALID_REQUEST` |
+| `ShipmentDispatched` | `READY → DISPATCHED` (tekrar çağrı event üretmez) | `shipmentId, orderId, carrier, vehiclePlate, packageCount, dispatchedAt` |
+| `ShipmentDelivered` | `DISPATCHED → DELIVERED` | `shipmentId, orderId, receivedBy, deliveredAt` |
+| `ShipmentCancelled` | Sevk edilmemiş sevkiyat, sipariş iptali/telafisi nedeniyle iptal edildi | `shipmentId, orderId, reason` |
+
+> `ShipmentRequested` (blueprint) kullanılmadı: komut adı yasağı (§10.3); sevkiyat talebi `OrderConfirmed`'ın kendisidir. `ShipmentCancelled` ve
+> `OrderReadyForShipment/Shipped/Delivered` blueprint listesinde yoktu; yaşam döngüsünü aşağı akış servislerine (Search, Reporting, Notification) duyurmak için eklendi.
 
 > Blueprint'teki `InventoryReservationRequested` kullanılmadı: komut adlı event'ler yasaktır (§10.3); rezervasyon talebi `OrderCreated`'ın kendisidir.
 > `OrderCancellationRequested` (başladı) ile `OrderCancelled` (bitti) ayrıdır: Inventory'nin tepki vereceği an ile aşağı akış servislerinin

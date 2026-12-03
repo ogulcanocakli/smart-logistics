@@ -24,6 +24,8 @@ docker compose ps               # hepsi healthy olmalı
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
 | Order Swagger UI | http://localhost:8084/swagger-ui.html |
+| Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
+| MongoDB | localhost:27017 (yönetici: `.env` → `MONGO_ROOT_USER`) |
 | RabbitMQ yönetim | http://localhost:15672 |
 | PostgreSQL | localhost:5432 (yönetici: `.env` → `POSTGRES_USER`) |
 | Kafka (host) | localhost:29092 |
@@ -33,7 +35,7 @@ docker compose ps               # hepsi healthy olmalı
 docker compose up -d postgres redis kafka rabbitmq
 ```
 Servisler varsayılan olarak `localhost:5432` ve `*_db` adlarını kullanır; şifreyi `PRODUCT_DB_PASSWORD` /
-`WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` / `ORDER_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+`WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` / `ORDER_DB_PASSWORD` / `SHIPMENT_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
 Inventory ayrıca `REDIS_PASSWORD` kullanır (Redis `localhost:6379`); Redis kapalıysa servis cache'siz çalışır.
 
 ## Build ve test
@@ -42,6 +44,15 @@ cd backend
 ./mvnw verify                   # Testcontainers için Docker çalışıyor olmalı
 ./mvnw -pl inventory-service -am test   # eşzamanlılık + mesajlaşma testleri dahil (-am: shared modüller)
 ```
+
+## MongoDB (Shipment)
+```bash
+docker compose exec mongodb mongosh -u "$MONGO_ROOT_USER" -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin shipment_db \
+  --eval 'db.shipment_tracking_events.find().limit(3); db.delivery_documents.find().limit(3)'
+```
+Servisi IDE'den çalıştırırken `SHIPMENT_MONGO_URI` (varsayılan `mongodb://localhost:27017/shipment_db`, kimlik doğrulamasız) yerine
+`mongodb://shipment_user:<SHIPMENT_MONGO_PASSWORD>@localhost:27017/shipment_db?authSource=shipment_db` ver.
+> `infrastructure/mongo/init` ve `infrastructure/postgres/init` yalnızca **boş volume'da** çalışır; `docker compose down -v` gerekir.
 
 ## Mesajlaşma
 ```bash

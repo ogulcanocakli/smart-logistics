@@ -241,4 +241,73 @@ class OrderTest {
         assertThat(o.unsavedHistory()).hasSize(1);
         assertThat(o.getHistory()).hasSize(3);
     }
+
+    // ------------------------------------------------------------ hata kaynakli telafi (sevkiyat)
+
+    @Test
+    void compensationAfterFailureEndsInFailedNotCancelled() {
+        Order o = reserving();
+        o.confirm("saga", T0);
+
+        o.requestCompensation("SHIPMENT_CREATION_FAILED", "saga", T0);
+
+        assertThat(o.getStatus()).isEqualTo(OrderStatus.CANCELLATION_PENDING);
+        assertThat(o.isFailureCompensation()).isTrue();
+        assertThat(o.getFailureReason()).isEqualTo("SHIPMENT_CREATION_FAILED");
+
+        o.completeCompensation("saga", T0);
+
+        assertThat(o.getStatus()).isEqualTo(OrderStatus.FAILED);
+        assertThat(o.getHistory().get(o.getHistory().size() - 1).reason()).contains("SHIPMENT_CREATION_FAILED");
+    }
+
+    @Test
+    void userCancellationIsNotAFailureCompensation() {
+        Order o = reserving();
+        o.confirm("saga", T0);
+        o.requestCancellation("changed my mind", "api", T0);
+
+        assertThat(o.isFailureCompensation()).isFalse();
+    }
+
+    @Test
+    void compensationIsOnlyPossibleBeforeShippingStarts() {
+        Order pending = newOrder();
+        Order ready = reserving();
+        ready.confirm("saga", T0);
+        ready.startPreparation("op", T0);
+        ready.markReadyForShipment("op", T0);
+
+        assertThatThrownBy(() -> pending.requestCompensation("X", "saga", T0))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThatThrownBy(() -> ready.requestCompensation("X", "saga", T0))
+                .isInstanceOf(InvalidOrderTransitionException.class);
+        assertThat(ready.getStatus()).isEqualTo(OrderStatus.READY_FOR_SHIPMENT);
+    }
+
+    @Test
+    void userCancelDuringFailureCompensationChangesNothing() {
+        Order o = reserving();
+        o.confirm("saga", T0);
+        o.requestCompensation("SHIPMENT_TIMEOUT", "system:saga-timeout", T0);
+        int history = o.getHistory().size();
+
+        assertThat(o.requestCancellation("late user cancel", "api", T0)).isFalse();
+
+        assertThat(o.isFailureCompensation()).isTrue();
+        assertThat(o.getHistory()).hasSize(history);
+    }
+
+    @Test
+    void attachShipmentRecordsTheShipmentWithoutChangingStatus() {
+        Order o = reserving();
+        o.confirm("saga", T0);
+        UUID shipmentId = UUID.randomUUID();
+
+        o.attachShipment(shipmentId, T0.plusSeconds(5));
+
+        assertThat(o.getShipmentId()).isEqualTo(shipmentId);
+        assertThat(o.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(o.getUpdatedAt()).isEqualTo(T0.plusSeconds(5));
+    }
 }

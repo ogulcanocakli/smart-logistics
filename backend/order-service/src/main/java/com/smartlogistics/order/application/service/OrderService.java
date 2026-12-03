@@ -4,12 +4,14 @@ import com.smartlogistics.order.application.command.CreateOrderCommand;
 import com.smartlogistics.order.application.port.OrderEventPublisher;
 import com.smartlogistics.order.domain.exception.IdempotencyConflictException;
 import com.smartlogistics.order.domain.exception.OrderNotFoundException;
+import com.smartlogistics.order.domain.exception.ShipmentNotReadyException;
 import com.smartlogistics.order.domain.exception.StoreInactiveException;
 import com.smartlogistics.order.domain.exception.StoreNotFoundException;
 import com.smartlogistics.order.domain.model.Order;
 import com.smartlogistics.order.domain.model.OrderItem;
 import com.smartlogistics.order.domain.model.OrderStatus;
 import com.smartlogistics.order.domain.model.SagaInstance;
+import com.smartlogistics.order.domain.model.SagaStep;
 import com.smartlogistics.order.domain.model.Store;
 import com.smartlogistics.order.domain.repository.OrderRepository;
 import com.smartlogistics.order.domain.repository.PageQuery;
@@ -143,22 +145,28 @@ public class OrderService {
         });
     }
 
-    /** CONFIRMED -> PREPARING (depo operatoru toplamaya basladi). */
+    /** CONFIRMED -> PREPARING (depo operatoru toplamaya basladi). Sevkiyat planlanmadan baslatilamaz. */
     public Order startPreparation(UUID orderId, String actor) {
         return tx.execute(status -> {
             Order order = load(orderId);
+            boolean shipmentPending = sagas.findByOrderId(orderId)
+                    .map(saga -> saga.getStep() == SagaStep.SHIPMENT_CREATION).orElse(false);
+            if (order.getStatus() == OrderStatus.CONFIRMED && shipmentPending) {
+                throw new ShipmentNotReadyException(orderId);
+            }
             order.startPreparation(actor, Instant.now(clock));
             orders.update(order);
             return order;
         });
     }
 
-    /** PREPARING -> READY_FOR_SHIPMENT. Milestone 5'te Shipment akisini baslatir. */
+    /** PREPARING -> READY_FOR_SHIPMENT. OrderReadyForShipment yayinlanir; Shipment sevkiyati sevke hazir isaretler. */
     public Order markReadyForShipment(UUID orderId, String actor) {
         return tx.execute(status -> {
             Order order = load(orderId);
             order.markReadyForShipment(actor, Instant.now(clock));
             orders.update(order);
+            events.readyForShipment(order);
             return order;
         });
     }

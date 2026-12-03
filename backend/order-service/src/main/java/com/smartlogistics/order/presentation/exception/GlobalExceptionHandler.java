@@ -5,6 +5,7 @@ import com.smartlogistics.order.domain.exception.IdempotencyConflictException;
 import com.smartlogistics.order.domain.exception.InvalidOrderTransitionException;
 import com.smartlogistics.order.domain.exception.OrderNotCancellableException;
 import com.smartlogistics.order.domain.exception.OrderNotFoundException;
+import com.smartlogistics.order.domain.exception.ShipmentNotReadyException;
 import com.smartlogistics.order.domain.exception.StoreInactiveException;
 import com.smartlogistics.order.domain.exception.StoreNotFoundException;
 import org.slf4j.Logger;
@@ -38,7 +39,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler({InvalidOrderTransitionException.class, OrderNotCancellableException.class,
-            IdempotencyConflictException.class, DuplicateStoreCodeException.class, StoreInactiveException.class})
+            IdempotencyConflictException.class, DuplicateStoreCodeException.class, StoreInactiveException.class,
+            ShipmentNotReadyException.class})
     ProblemDetail handleConflict(RuntimeException ex) {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
     }

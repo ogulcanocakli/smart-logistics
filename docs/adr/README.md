@@ -12,7 +12,7 @@ Her ADR: **Context · Decision · Alternatives considered · Consequences · Sta
 | [006](006-transactional-outbox-and-inbox.md) | Transactional Outbox, Inbox ve mesajlaşma güvenilirliği | Accepted |
 | [007](007-saga-orchestration.md) | Saga orchestration | Accepted |
 | [008](008-inventory-concurrency-control.md) | Inventory concurrency kontrolü | Accepted |
-| 009 | PostgreSQL ve MongoDB veri sınırları | Planlandı (Milestone 5) |
+| [009](009-postgresql-and-mongodb-boundaries.md) | PostgreSQL ve MongoDB veri sınırları | Accepted |
 | 010 | JWT / identity yaklaşımı | Planlandı (Milestone 6) |
 | 011 | Observability standardı | Planlandı (Milestone 9) |
 | 012 | Kubernetes deployment stratejisi | Planlandı (Milestone 9) |

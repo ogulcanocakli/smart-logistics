@@ -28,6 +28,7 @@
         <module>warehouse-service</module>
         <module>inventory-service</module>
         <module>order-service</module>
+        <module>shipment-service</module>
     </modules>
 
     <properties>
