@@ -1,5 +1,7 @@
 package com.smartlogistics.order.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.smartlogistics.events.Topics;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -22,6 +24,7 @@ import java.util.concurrent.ExecutionException;
  * eski context'ler baska testlerin outbox satirlarini yayinlamasin veya mesajlarini tuketmesin diye.
  * Mesajlasmali testler bunu kendi @SpringBootTest'inde acar ve @DirtiesContext ile context'i kapatir.
  */
+@Import(TestSecurityConfiguration.class)
 @SpringBootTest(properties = {"messaging.outbox.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 abstract class AbstractIntegrationTest {
 

@@ -3,7 +3,7 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–5** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–6** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
@@ -36,6 +36,14 @@ flowchart LR
     WH -. event .-> K
     IV -. event .-> K
     K -. product/warehouse event .-> IV
+    GW --> ID[Identity Service]
+    ID --> PG6[(identity_db)]
+    GW -. hız sınırı .-> RD
+    GW --> NT[Notification Service]
+    NT --> PG7[(notification_db)]
+    K -. order events .-> NT
+    NT -. görev .-> MQ[(RabbitMQ)]
+    MQ -. worker .-> NT
 ```
 Her servis kendi PostgreSQL database'ine ve kullanıcısına sahiptir (database-per-service).
 Ayrıntı: [`docs/architecture/overview.md`](docs/architecture/overview.md) ·
@@ -43,10 +51,11 @@ Kararlar: [`docs/adr`](docs/adr/README.md)
 
 ## Hızlı başlangıç
 ```bash
-cp .env.example .env              # örnek değerleri değiştir
+cp .env.example .env              # örnek değerleri değiştir (yönetici parolası dahil)
+./scripts/generate-jwt-keys.sh    # JWT imza anahtarları (secrets/jwt/, repoya girmez)
 docker compose up -d --build      # altyapı + tüm servisler tek compose'ta
 docker compose ps                 # hepsi healthy olmalı
-./scripts/smoke-test.sh           # uçtan uca doğrulama
+./scripts/smoke-test.sh           # uçtan uca doğrulama (giriş yapar, güvenlik ve bildirim akışlarını dener)
 ```
 Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs/runbooks/local-development.md`](docs/runbooks/local-development.md)
 
@@ -58,7 +67,31 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
 | Order Swagger UI | http://localhost:8084/swagger-ui.html |
 | Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
+| Identity Swagger UI | http://localhost:8086/swagger-ui.html |
+| Notification Swagger UI | http://localhost:8087/swagger-ui.html |
 | RabbitMQ yönetim | http://localhost:15672 |
+
+## Kimlik doğrulama ve yetki
+Gateway dahil **tüm API'ler JWT ister** (yalnızca `login/refresh/logout` ve sağlık uçları açıktır). Karar ve sınırlar: [ADR-010](docs/adr/010-jwt-identity-and-authorization.md).
+```bash
+# ilk yönetici .env'deki IDENTITY_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD ile oluşur
+TOKEN=$(curl -s -X POST localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"<admin>","password":"<parola>"}' | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p')
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/products
+```
+- Roller: `ADMIN`, `LOGISTICS_MANAGER`, `WAREHOUSE_OPERATOR`, `STORE_OPERATOR`, `REPORT_VIEWER`; servisler rolü değil **izni** kontrol eder (`inventory:adjust`, `order:cancel`, …).
+- Mağaza operatörü yalnızca kendi mağazasının sipariş/sevkiyatını görür (başka mağazanın kaynağı `404`).
+- Access token 15 dk (RS256), refresh token 7 gün, her kullanımda döner; yeniden kullanım oturumu iptal eder. 5 hatalı girişte hesap 15 dk kilitlenir.
+- `POST /api/v1/auth/login|refresh|logout` (IP başına hız sınırlı), `GET /api/v1/auth/me`, `POST /api/v1/auth/password`
+- `GET/POST /api/v1/users`, `PUT /api/v1/users/{id}/roles`, `POST /api/v1/users/{id}/activate|deactivate|password`, `GET /api/v1/roles` (yalnızca `ADMIN`)
+
+## Bildirimler
+Sipariş olayları (`OrderCreated/Failed/Cancelled/Shipped/Delivered`) aboneliklere göre bildirim görevine dönüşür; görevler RabbitMQ üzerinden
+worker'a gider (retry, DLQ, mock e-posta). Mimari: [ADR-014](docs/adr/014-notification-delivery-pipeline.md) · İşletim:
+[`docs/runbooks/notifications.md`](docs/runbooks/notifications.md)
+- `GET/POST /api/v1/notifications` (görevler; `POST` elle e-posta görevi kuyruğa alır), `GET /api/v1/notifications/{id}`, `POST /api/v1/notifications/{id}/retry`
+- `GET/POST /api/v1/notifications/subscriptions`, `DELETE /api/v1/notifications/subscriptions/{id}`, `GET /api/v1/notifications/templates`
+- `GET /api/v1/notifications/inbox`, `POST /api/v1/notifications/inbox/{id}/read` (kullanıcının kendi uygulama içi bildirimleri)
 
 ## API (Gateway üzerinden)
 - `GET/POST /api/v1/products`, `GET/PUT/DELETE /api/v1/products/{id}` (DELETE = pasifleştirme)
@@ -117,16 +150,17 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 3 — Messaging Foundation (Outbox/Inbox) | ✅ |
 | 4 — Order & Saga | ✅ |
 | 5 — Shipment | ✅ |
-| 6 — Identity & Notifications | ⏳ sıradaki |
+| 6 — Identity & Notifications | ✅ |
 | 7 — Search & Reporting | ⏳ |
 | 8 — Angular Dashboard | ⏳ |
 | 9 — Production Readiness | ⏳ |
 
 ## Bilinen kısıtlar
-- Kimlik doğrulama/yetkilendirme henüz yok (Milestone 6); API'ler korumasızdır, yalnızca yerel kullanım içindir.
-- RabbitMQ Compose'da çalışır fakat henüz kullanılmaz (Milestone 6); Redis yalnızca Inventory okuma cache'i.
+- Access token anında iptal edilemez (en çok 15 dk); tek imza anahtarı (JWKS/`kid` yok, anahtar döndürmek herkesi çıkarır); MFA, self-servis kayıt ve parola sıfırlama e-postası yok.
+- `public-docs: true` (Swagger kimliksiz) yalnızca yerel geliştirme içindir; üretimde kapatılmalıdır. Gateway hız sınırlayıcısı Redis düşerse açık kalır.
+- Bildirimler at-least-once'tır (nadir kopya e-posta mümkün); e-posta adaptörü mock'tur (gerçek gönderim yok); DLQ mesajları otomatik tüketilmez.
+- Redis Inventory okuma cache'i ve gateway hız sınırı için kullanılır.
 - Inventory, ürün/depo kimliklerini henüz doğrulamada kullanmaz; referans tablolarını event'lerden besler (bkz. mimari özet).
 - Depo seçimi istemcidedir (depo eşleştirme yok); sipariş başına tek sevkiyat; teslimat başarısızlığı/iade yok; taşıyıcı/araç simülasyondur.
-- Operatör adımları (`prepare`, `ready`, `dispatch`, `deliver`) kimlik/rol denetimsizdir (Milestone 6).
 - Mesajlaşma at-least-once'tır (exactly-once değil); izleme/metrik ve alarmlar Milestone 9'da.
 - CI pipeline Milestone 9'da eklenecek.

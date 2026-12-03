@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: ${IDENTITY_DB_URL:jdbc:postgresql://localhost:5432/identity_db}
+    username: ${IDENTITY_DB_USER:identity_user}
+    password: ${IDENTITY_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
+identity:
+  jwt:
+    # Imzalama (OZEL) anahtari: PEM PKCS#8. Yalnizca Identity bunu bilir; diger servisler genel anahtari kullanir.
+    # Anahtarlar repoya eklenmez: scripts/generate-jwt-keys.sh
+    private-key-location: ${IDENTITY_JWT_PRIVATE_KEY_LOCATION:file:./secrets/jwt/private.pem}
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+  lockout:
+    max-failed-attempts: 5
+    duration: 15m
+  password:
+    bcrypt-strength: 12
+  bootstrap-admin:
+    # Hic kullanici yokken ilk yoneticiyi olusturur. Repoda sabit parola yoktur; ortamdan verilir.
+    email: ${IDENTITY_BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${IDENTITY_BOOTSTRAP_ADMIN_PASSWORD:}
+
+smartlogistics:
+  security:
+    # Login/refresh/logout kimliksiz erisilebilir; baska hicbir yol acik degildir.
+    public-paths: /api/v1/auth/login,/api/v1/auth/refresh,/api/v1/auth/logout
+    # Yerel gelistirme kolayligi: Swagger UI/API docs kimliksiz. Production'da false olmali.
+    public-docs: true
+
+server:
+  port: ${SERVER_PORT:8086}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

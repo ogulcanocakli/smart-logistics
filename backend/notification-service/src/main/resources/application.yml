@@ -1,0 +1,94 @@
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5432/notification_db}
+    username: ${NOTIFICATION_DB_USER:notification_user}
+    password: ${NOTIFICATION_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      # Bu servis event YAYINLAMAZ; yalnizca hatali mesajlari .DLT'ye yazmak icin kullanilir.
+      acks: all
+      properties:
+        max.block.ms: 5000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:}
+    password: ${RABBITMQ_PASSWORD:}
+    # Yayin onayi (publisher confirm): mesaj broker'a ulasmadan satir QUEUED olmaz.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        prefetch: 10
+        # Yeniden deneme uygulama kodundadir (NotificationDeliveryService): bloklayici ustel backoff, sonra FAILED + DLQ.
+        default-requeue-rejected: false
+
+messaging:
+  outbox:
+    relay:
+      enabled: false   # Kafka'ya event yayinlanmaz
+
+smartlogistics:
+  security:
+    jwt:
+      public-key-location: ${SECURITY_JWT_PUBLIC_KEY_LOCATION:file:./secrets/jwt/public.pem}
+    public-docs: true
+
+notification:
+  relay:
+    enabled: true
+    interval: 2s
+    batch-size: 50
+    requeue-after: 5m
+  worker:
+    max-attempts: ${NOTIFICATION_MAX_ATTEMPTS:3}
+    initial-backoff: 1s
+    multiplier: 2.0
+    max-backoff: 10s
+  email:
+    from: ${NOTIFICATION_EMAIL_FROM:noreply@smartlogistics.local}
+    mock:
+      # Mock adaptor: bu alan adlarina giden e-postalar HER ZAMAN basarisiz olur (retry/DLQ akisini denemek icin).
+      failing-domains: ${NOTIFICATION_MOCK_FAILING_DOMAINS:fail.example}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
+server:
+  port: ${SERVER_PORT:8087}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

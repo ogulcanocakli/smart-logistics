@@ -23,12 +23,16 @@
         <module>shared/event-contracts</module>
         <module>shared/observability</module>
         <module>shared/messaging</module>
+        <module>shared/security</module>
+        <module>shared/security-test</module>
         <module>gateway-service</module>
         <module>product-service</module>
         <module>warehouse-service</module>
         <module>inventory-service</module>
         <module>order-service</module>
         <module>shipment-service</module>
+        <module>identity-service</module>
+        <module>notification-service</module>
     </modules>
 
     <properties>
@@ -61,6 +65,16 @@
             <dependency>
                 <groupId>com.smartlogistics</groupId>
                 <artifactId>messaging</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartlogistics</groupId>
+                <artifactId>security</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.smartlogistics</groupId>
+                <artifactId>security-test</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

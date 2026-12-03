@@ -69,7 +69,7 @@ public class OrderService {
      * Siparis olusturur ve saga'yi baslatir (siparis + saga + OrderCreated event'i tek transaction'da).
      * Idempotency-Key verilirse ayni anahtarla tekrar gelen istek yeni siparis uretmez; farkli icerikle gelirse 409.
      */
-    public CreateOrderResult create(CreateOrderCommand cmd) {
+    public CreateOrderResult create(CreateOrderCommand cmd, String actor) {
         String key = normalizeKey(cmd.idempotencyKey());
         List<OrderItem> items = cmd.lines() == null ? List.of() : cmd.lines().stream()
                 .map(l -> new OrderItem(l.productId(), l.quantity(), l.unit())).toList();
@@ -82,7 +82,7 @@ public class OrderService {
             }
         }
         try {
-            return tx.execute(status -> doCreate(cmd, items, key, fingerprint));
+            return tx.execute(status -> doCreate(cmd, items, key, fingerprint, actor));
         } catch (DuplicateKeyException e) {
             // Ayni anahtarla eszamanli baska bir istek kazandi; onun sonucunu dondur.
             if (key == null) {
@@ -92,14 +92,15 @@ public class OrderService {
         }
     }
 
-    private CreateOrderResult doCreate(CreateOrderCommand cmd, List<OrderItem> items, String key, String fingerprint) {
+    private CreateOrderResult doCreate(CreateOrderCommand cmd, List<OrderItem> items, String key, String fingerprint,
+                                       String actor) {
         Instant now = Instant.now(clock);
         Store store = stores.findById(cmd.storeId()).orElseThrow(() -> new StoreNotFoundException(cmd.storeId()));
         if (!store.active()) {
             throw new StoreInactiveException(store.id());
         }
         Order order = Order.create(orders.nextOrderNumber(now), cmd.storeId(), cmd.warehouseId(), items, key,
-                fingerprint, ACTOR_API, now);
+                fingerprint, actor, now);
         order.startStockReservation(ACTOR_SAGA, now);
         orders.insert(order);
         sagas.insert(SagaInstance.start(order.getId(), now.plus(sagaProperties.reservationTimeout()), now));

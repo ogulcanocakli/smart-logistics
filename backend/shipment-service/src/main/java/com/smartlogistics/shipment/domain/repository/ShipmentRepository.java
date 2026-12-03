@@ -19,7 +19,7 @@ public interface ShipmentRepository {
 
     Optional<Shipment> findByOrderId(UUID orderId);
 
-    PageResult<Shipment> search(ShipmentStatus status, UUID orderId, PageQuery pageQuery);
+    PageResult<Shipment> search(ShipmentStatus status, UUID orderId, UUID storeId, PageQuery pageQuery);
 
     /** SHP-yyyyMMdd-000001 bicimli, veritabani sequence'ine dayali sevkiyat numarasi. */
     String nextShipmentNumber(Instant now);

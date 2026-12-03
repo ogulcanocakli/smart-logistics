@@ -1,5 +1,7 @@
 package com.smartlogistics.order.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Takilan saga'lar: cevap gelmeyen rezervasyon ve onaylanmayan compensation zaman asimiyla kurtarilir. */
+@Import(TestSecurityConfiguration.class)
 @SpringBootTest(properties = {
         "order.saga.reservation-timeout=2s",
         "order.saga.shipment-timeout=3s",

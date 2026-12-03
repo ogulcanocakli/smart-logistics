@@ -1494,15 +1494,15 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 6 — Identity & Notifications
 
-- [ ] Identity Service.
-- [ ] Login.
-- [ ] JWT.
-- [ ] Refresh token.
-- [ ] Roles / permissions.
-- [ ] Gateway security.
-- [ ] RabbitMQ notification queue.
-- [ ] Retry / DLQ.
-- [ ] Mock email adapter.
+- [x] Identity Service.
+- [x] Login.
+- [x] JWT.
+- [x] Refresh token.
+- [x] Roles / permissions.
+- [x] Gateway security.
+- [x] RabbitMQ notification queue.
+- [x] Retry / DLQ.
+- [x] Mock email adapter.
 
 **Kabul kriteri:** Yetkisiz kullanıcı korumalı API'lere erişememeli; bildirim görevi kuyruğa alınabilmeli.
 
@@ -1777,23 +1777,23 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Kafka Outbox / Inbox tamamlandı.
 - [x] Order Saga tamamlandı.
 - [x] Shipment akışı tamamlandı.
-- [ ] Identity ve authorization tamamlandı.
-- [ ] Notification kuyruğu tamamlandı.
+- [x] Identity ve authorization tamamlandı.
+- [x] Notification kuyruğu tamamlandı.
 - [ ] Search ve Reporting tamamlandı.
 - [ ] Angular panel tamamlandı.
 - [ ] CI pipeline tamamlandı.
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–5 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 6 — Identity & Notifications.  
-**Sonraki iş:** Identity Service (kullanıcı/rol/permission, JWT, refresh token), Gateway güvenliği, RabbitMQ bildirim kuyruğu (retry/DLQ, mock e-posta adapter'ı) ve mevcut tüm servis endpoint'lerine yetkilendirme.
+**Mevcut durum:** Milestone 0–6 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 7 — Search & Reporting.  
+**Sonraki iş:** Elasticsearch, ürün/sipariş/sevkiyat indeksleri, Kafka projection consumer'ları, reporting read model ve dashboard summary API.
 
-**Uygulama notları (Milestone 0–5):**
+**Uygulama notları (Milestone 0–6):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
-- RabbitMQ Compose'da çalışır ancak henüz kullanılmaz (Milestone 6). Redis yalnızca Inventory okuma cache'idir.
+- RabbitMQ yalnızca Notification Service tarafından kullanılır (Milestone 6). Redis: Inventory okuma cache'i ve gateway auth hız sınırı.
 - Messaging (Milestone 3): `backend/shared/{event-contracts,observability,messaging}` modülleri (ADR-013). Outbox/Inbox/DLT için ADR-006.
   Sapmalar/eklemeler: `outbox_events` blueprint alanlarına ek olarak `seq, topic, event_version, correlation_id, next_attempt_at, last_error`
   içerir; `processed_events` anahtarı `(event_id, consumer)`; `WarehouseUpdated` event'i eklendi; `InventoryReservationFailed` Milestone 4'e bırakıldı.
@@ -1818,6 +1818,17 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
     serbest `attributes`), `delivery_documents`. Yaşam döngüsü MongoDB'ye yazılmaz; tracking API'si ikisini birleştirir.
   - Paket/koli bilgisi yalnızca `packageCount` olarak tutulur; taşıyıcı/araç sevk anında girilen simülasyon verisidir. Kapasite kuralı basit bir simülasyondur.
   - Ek endpoint: `POST /shipments/{id}/tracking` (serbest alanlı takip noktası).
+- Identity & Notifications (Milestone 6): `identity-service` (8086, `identity_db`), `notification-service` (8087, `notification_db`), `shared/security` + `shared/security-test`,
+  ADR-010, ADR-014, ADR-005 (somutlaştırıldı). Blueprint'ten sapmalar/eklemeler:
+  - JWT RS256; özel anahtar yalnızca Identity'de (Docker secret, `scripts/generate-jwt-keys.sh`, `/secrets/` gitignore'da); servisler ve gateway genel anahtarla doğrular.
+    Refresh token opak, özeti saklanır, her kullanımda döner, yeniden kullanım tespitinde oturum ailesi iptal edilir. 5 hatalı girişte 15 dk kilit; yanlış parola/bilinmeyen/pasif/kilitli hesap aynı 401'i döner.
+  - Servisler rolü değil **izni** kontrol eder (`@RequiresPermission`, açılışta uç denetimi; izin gövde/yol çözümlemeden önce kontrol edilir). Mağaza operatörü için satır bazlı yetki (`storeId` talebi; başka mağazanın kaynağı 404).
+    Denetim izi gerçek kullanıcıyı yazar (`actor`).
+  - Gateway kenarda JWT ister; yalnızca `POST /auth/login|refresh|logout` ve health/info açık; auth uçlarında IP başına Redis hız sınırı (429). Gateway reaktif olduğundan `shared/security`'yi kullanmaz, aynı doğrulama kurallarını kendi sınıfında uygular.
+  - `OrderFailed/Cancelled/Shipped/Delivered`'a opsiyonel `storeId` eklendi (v1, geriye uyumlu).
+  - Notification: Kafka → `notifications` tablosu (RabbitMQ için outbox) → relay (yayın onaylı, **commit'ten sonra** yayın) → idempotent worker → mock e-posta; bloklayıcı retry (3 deneme), `FAILED` + DLQ,
+    elle yeniden deneme API'si, abonelikler (kanal/olay/mağaza), uygulama içi gelen kutusu (kuyruğa girmez; blueprint taslağındaki `notification.in-app` kuyruğu oluşturulmadı), elle görev kuyruğa alma.
+  - Boot 4.2'de RabbitMQ (0.9.1) için `spring-boot-starter-rabbitmq` gerekir (`spring-boot-starter-amqp` AMQP 1.0 istemcisidir).
 - Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
   - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.

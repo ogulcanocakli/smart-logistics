@@ -20,8 +20,12 @@ final class ShipmentTestSupport {
     }
 
     static OrderEvents.OrderConfirmed confirmed(UUID orderId, String quantity) {
+        return confirmed(orderId, quantity, UUID.randomUUID());
+    }
+
+    static OrderEvents.OrderConfirmed confirmed(UUID orderId, String quantity, UUID storeId) {
         return new OrderEvents.OrderConfirmed(orderId, "ORD-" + orderId.toString().substring(0, 8), WAREHOUSE,
-                UUID.randomUUID(), "ST-1", "Kadikoy Magaza", "Istanbul",
+                storeId, "ST-1", "Kadikoy Magaza", "Istanbul",
                 List.of(new OrderEvents.OrderItem(UUID.randomUUID(), new BigDecimal(quantity), "PIECE")));
     }
 
@@ -36,6 +40,11 @@ final class ShipmentTestSupport {
 
     static void orderConfirmed(PlatformTransactionManager tm, ShipmentSagaService saga, UUID orderId, String quantity) {
         inTx(tm, () -> saga.onOrderConfirmed(envelope("OrderConfirmed", orderId, confirmed(orderId, quantity))));
+    }
+
+    static void orderConfirmed(PlatformTransactionManager tm, ShipmentSagaService saga, UUID orderId, String quantity,
+                               UUID storeId) {
+        inTx(tm, () -> saga.onOrderConfirmed(envelope("OrderConfirmed", orderId, confirmed(orderId, quantity, storeId))));
     }
 
     static void orderReady(PlatformTransactionManager tm, ShipmentSagaService saga, UUID orderId) {

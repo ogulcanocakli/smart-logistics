@@ -58,7 +58,7 @@ Hassas veri (parola, token, kişisel veri) payload'a konmaz; payload yalnızca t
 | `product.events` | Product | Inventory (referans modeli) | Search, Reporting |
 | `warehouse.events` | Warehouse | Inventory (referans modeli) | Reporting |
 | `inventory.events` | Inventory | Order (saga) | Search, Reporting |
-| `order.events` | Order | Inventory (saga), Shipment (saga) | Search, Reporting, Notification |
+| `order.events` | Order | Inventory (saga), Shipment (saga), Notification (`OrderCreated/Failed/Cancelled/Shipped/Delivered`) | Search, Reporting |
 | `shipment.events` | Shipment | Order (saga) | Search, Reporting, Notification |
 
 ## Event'ler (hepsi `eventVersion: 1`)
@@ -98,12 +98,14 @@ Tüketici bilinmeyen `reason` değerine dayanıklı olmalıdır.
 |---|---|---|
 | `OrderCreated` | Sipariş kaydedildi, saga başladı; Inventory rezerve eder | `orderId, orderNumber, storeId, warehouseId, items[{productId, quantity, unit}]` |
 | `OrderConfirmed` | Stok rezerve edildi (`CONFIRMED`). **Shipment bunu tüketip sevkiyatı planlar** | `orderId, orderNumber, warehouseId, storeId, storeCode, storeName, storeCity, items[{productId, quantity, unit}]` |
-| `OrderFailed` | `RESERVING_STOCK → FAILED` (`INSUFFICIENT_STOCK`, …) veya `CANCELLATION_PENDING → FAILED` (`SHIPMENT_CREATION_FAILED` / `SHIPMENT_TIMEOUT` telafisi tamamlandı, ya da `COMPENSATION_TIMEOUT`) | `orderId, orderNumber, reason, detail` |
+| `OrderFailed` | `RESERVING_STOCK → FAILED` (`INSUFFICIENT_STOCK`, …) veya `CANCELLATION_PENDING → FAILED` (`SHIPMENT_CREATION_FAILED` / `SHIPMENT_TIMEOUT` telafisi tamamlandı, ya da `COMPENSATION_TIMEOUT`) | `orderId, orderNumber, reason, detail, storeId`¹ |
 | `OrderCancellationRequested` | İptal başladı: Inventory rezervasyonları serbest bırakmalı ve `InventoryReleased` ile onaylamalı | `orderId, warehouseId, reason, requestedBy` (`api` veya `system:saga-timeout`) |
-| `OrderCancelled` | Compensation onaylandı, iptal tamamlandı | `orderId, orderNumber, reason` |
+| `OrderCancelled` | Compensation onaylandı, iptal tamamlandı | `orderId, orderNumber, reason, storeId`¹ |
 | `OrderReadyForShipment` | Depo operatörü hazırladı (`READY_FOR_SHIPMENT`); Shipment sevkiyatı `READY` yapar | `orderId, orderNumber, shipmentId` |
-| `OrderShipped` | `SHIPPED` (Shipment'in `ShipmentDispatched`'ından türer) | `orderId, orderNumber, shipmentId` |
-| `OrderDelivered` | `DELIVERED` (Shipment'in `ShipmentDelivered`'ından türer) | `orderId, orderNumber, shipmentId` |
+| `OrderShipped` | `SHIPPED` (Shipment'in `ShipmentDispatched`'ından türer) | `orderId, orderNumber, shipmentId, storeId`¹ |
+| `OrderDelivered` | `DELIVERED` (Shipment'in `ShipmentDelivered`'ından türer) | `orderId, orderNumber, shipmentId, storeId`¹ |
+
+¹ `storeId`, Milestone 6'da `OrderFailed/Cancelled/Shipped/Delivered`'a **opsiyonel alan olarak eklendi** (sürüm artmadı): Notification mağaza bazlı abonelikleri bununla eşler. Eski mesajlarda `null` gelir; bu durumda yalnızca "tüm mağazalar" abonelikleri eşleşir.
 
 `OrderCancellationRequested.reason` değerleri: kullanıcı gerekçesi (serbest metin), `RESERVATION_TIMEOUT`, `SHIPMENT_CREATION_FAILED`, `SHIPMENT_TIMEOUT`.
 Hata kaynaklı telafiler (`SHIPMENT_*`) sonunda `OrderFailed` ile biter; kullanıcı iptali ve `RESERVATION_TIMEOUT` `OrderCancelled` ile.

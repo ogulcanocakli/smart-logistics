@@ -39,6 +39,14 @@ order:
     cancellation-timeout: 5m
     timeout-check-interval: 15s
 
+smartlogistics:
+  security:
+    # Identity Service'in genel anahtari (PEM). Imza ozel anahtari yalnizca Identity'dedir (scripts/generate-jwt-keys.sh).
+    jwt:
+      public-key-location: ${SECURITY_JWT_PUBLIC_KEY_LOCATION:file:./secrets/jwt/public.pem}
+    # Yerel gelistirme kolayligi: Swagger UI/API docs kimliksiz. Production'da false olmali.
+    public-docs: true
+
 server:
   port: ${SERVER_PORT:8084}
   shutdown: graceful

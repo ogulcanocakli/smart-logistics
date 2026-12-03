@@ -27,14 +27,30 @@ flowchart LR
     WH -. outbox .-> K
     IV -. outbox .-> K
     K -. product/warehouse events .-> IV
-    R[(RabbitMQ)]:::idle
-    classDef idle stroke-dasharray: 4 4,opacity:0.6
+    GW --> ID[identity-service :8086]
+    ID --> PG6[(PostgreSQL<br/>identity_db)]
+    GW -. auth hız sınırı .-> RD
+    GW --> NT[notification-service :8087]
+    NT --> PG7[(PostgreSQL<br/>notification_db)]
+    K -. order events .-> NT
+    NT -. PENDING görevler .-> R[(RabbitMQ)]
+    R -. worker + retry/DLQ .-> NT
 ```
 
-Kesik çizgili bileşen (RabbitMQ) Docker Compose'da ayakta ama henüz hiçbir servis tarafından kullanılmıyor (Milestone 6).
-Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma cache'i olarak kullanılır.
+Noktalı oklar asenkron akıştır (Kafka olayları; Notification için RabbitMQ görev kuyruğu). Redis, Inventory'nin okuma cache'i ve
+gateway'in auth uçları hız sınırı için kullanılır. Token'ı yalnızca Identity imzalar; diğer tüm servisler ve gateway genel anahtarla doğrular.
 
-## Tamamlanan (Milestone 0–5)
+## Güvenlik katmanları (Milestone 6, [ADR-010](../adr/010-jwt-identity-and-authorization.md))
+1. **Gateway:** geçerli JWT yoksa 401 (arka uca gitmez); auth uçlarında IP başına hız sınırı; actuator'ın yalnızca health/info'su açık.
+2. **Her servis:** token'ı yeniden doğrular (RS256, iss/aud/exp) ve her endpoint'te `@RequiresPermission` ister; açılışta korumasız endpoint varsa servis başlamaz.
+3. **Satır bazlı yetki:** mağaza operatörü yalnızca kendi mağazasının verisini görür (başka mağazanın kaynağı 404).
+4. **Sırlar:** özel anahtar yalnızca Identity'de (Docker secret), repoda anahtar/parola yoktur; parolalar BCrypt; hiçbir şey loglanmaz.
+
+## Tamamlanan (Milestone 0–6)
+- Identity & Notifications (Milestone 6): `identity-service` (kullanıcı/rol/izin, JWT + dönen refresh token, kilitleme),
+  `shared/security` (doğrulama, izin anotasyonu, uç denetimi), gateway güvenliği + hız sınırı; `notification-service`
+  ([ADR-014](../adr/014-notification-delivery-pipeline.md)): Kafka → bildirim tablosu → RabbitMQ (yayın onaylı) → idempotent worker →
+  mock e-posta; bloklayıcı retry, FAILED + DLQ, abonelikler, uygulama içi gelen kutusu.
 - Gateway: route'lar, CORS, `X-Correlation-Id`, `Location` header yeniden yazımı.
 - Product / Warehouse: CRUD, Flyway, Problem Details, OpenAPI, Testcontainers testleri.
 - Servis başına ayrı PostgreSQL database + kullanıcı.
@@ -52,7 +68,8 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
   (karar: [ADR-008](../adr/008-inventory-concurrency-control.md)).
 
 ## Bilinen kısıtlar
-- Kimlik doğrulama yok (Milestone 6). Gateway şu an herkese açık route'lar sunar.
+- Access token anında iptal edilemez (≤15 dk); tek imza anahtarı (JWKS yok); MFA/self-servis kayıt yok (bkz. ADR-010).
+- Bildirim teslimatı at-least-once'tır; e-posta adaptörü mock'tur; DLQ otomatik tüketilmez (bkz. ADR-014).
 - Inventory artık Product/Warehouse event'lerinden yerel referans tabloları (`product_refs`, `warehouse_refs`) besliyor, ancak
   `productId`/`warehouseId` doğrulamasında **kullanmıyor** (eventual consistency: yeni oluşturulan ürüne hemen stok girilebilmeli).
   Katı/gevşek doğrulama politikası ayrı bir karar olarak bırakıldı.
@@ -61,8 +78,8 @@ Noktalı oklar asenkron Kafka akışıdır. Redis yalnızca Inventory'nin okuma 
 - Kafka/DLT izleme (consumer lag, DLT sayacı) yalnızca `scripts/dlt.sh` ile elle yapılır; metrikler Milestone 9'da.
 - Rezervasyonda `expires_at`/süre aşımı, `TRANSFER` hareketi, minimum stok uyarısı ve `CONSUMED` geçişi (Shipment, Milestone 5) henüz yok.
 - Reconciliation job yok; defter toplamı ↔ bakiye kontrolü testlerde yapılır (`StockMovementRepository.totals`).
-- Gateway'de rate limiting ve circuit breaker henüz yok.
-- `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler (kimlik/rol denetimi Milestone 6'da); `SHIPPED`/`DELIVERED` Shipment
+- Gateway'de yalnızca auth uçlarında hız sınırı var (Redis düşerse açık kalır); genel rate limiting ve circuit breaker henüz yok.
+- `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler (`order:prepare` izni); `SHIPPED`/`DELIVERED` Shipment
   event'lerinden gelir. Taşıyıcı ve araç bilgileri simülasyondur (sevk anında elle girilir); canlı konum sağlayıcısı yoktur.
 - Sevkiyat kapasite kuralı basit bir simülasyondur (`shipment.max-total-quantity`, toplam miktar); gerçek taşıma planlaması yoktur.
 - Teslimat başarısızlığı, iade ve sevkiyat bölme (birden çok sevkiyat/sipariş) yoktur: sipariş başına tek sevkiyat.

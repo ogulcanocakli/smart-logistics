@@ -109,7 +109,7 @@ class OrderApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.saga.deadlineAt").isNotEmpty())
                 .andExpect(jsonPath("$.history", hasSize(2)))
                 .andExpect(jsonPath("$.history[0].to").value("PENDING"))
-                .andExpect(jsonPath("$.history[0].actor").value("api"))
+                .andExpect(jsonPath("$.history[0].actor").value("admin@test.local"))
                 .andExpect(jsonPath("$.history[1].from").value("PENDING"))
                 .andExpect(jsonPath("$.history[1].to").value("RESERVING_STOCK"))
                 .andExpect(jsonPath("$.history[1].actor").value("saga"));
@@ -275,7 +275,7 @@ class OrderApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(outbox(orderId)).extracting(r -> r.get("event_type"))
                 .containsExactly("OrderCreated", "OrderCancellationRequested");
         String payload = (String) outbox(orderId).get(1).get("payload");
-        assertThat((String) JsonPath.read(payload, "$.payload.requestedBy")).isEqualTo("api");
+        assertThat((String) JsonPath.read(payload, "$.payload.requestedBy")).isEqualTo("admin@test.local");
         assertThat((String) JsonPath.read(payload, "$.payload.reason")).isEqualTo("customer changed mind");
 
         mvc.perform(get("/api/v1/orders/{id}/status", orderId))

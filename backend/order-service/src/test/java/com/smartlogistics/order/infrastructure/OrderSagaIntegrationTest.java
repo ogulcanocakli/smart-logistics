@@ -1,5 +1,7 @@
 package com.smartlogistics.order.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Saga orchestration: Inventory cevaplari gercek Kafka uzerinden simule edilir; siparis durumlari, saga durumu,
  * yayinlanan event'ler ve gecis gecmisi dogrulanir. (Order <-> Inventory uctan uca akis: docker-compose smoke test.)
  */
+@Import(TestSecurityConfiguration.class)
 @SpringBootTest(properties = {
         "messaging.outbox.relay.poll-interval=100ms",
         "messaging.outbox.min-backoff=200ms",

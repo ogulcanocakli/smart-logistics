@@ -1,5 +1,7 @@
 package com.smartlogistics.product.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Gercek PostgreSQL + Flyway migration ile uctan uca API testi. */
 @SpringBootTest(properties = "messaging.outbox.relay.enabled=false")
+@Import(TestSecurityConfiguration.class)
 @AutoConfigureMockMvc
 @Testcontainers
 class ProductApiIntegrationTest {

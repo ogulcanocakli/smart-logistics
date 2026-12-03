@@ -1,5 +1,7 @@
 package com.smartlogistics.product.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import com.smartlogistics.product.application.port.ProductEventPublisher;
 import com.smartlogistics.product.domain.model.Product;
@@ -34,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Transactional Outbox: event, urun degisikligiyle atomik olarak outbox'a yazilir (Kafka'ya bagimlilik yok). */
 @SpringBootTest(properties = "messaging.outbox.relay.enabled=false")
+@Import(TestSecurityConfiguration.class)
 @AutoConfigureMockMvc
 @Testcontainers
 class ProductOutboxIntegrationTest {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gateway uzerinden temel akisi dogrular (Blueprint Adim 9).
 # Kullanim: ./scripts/smoke-test.sh [gateway-url]
+# Yonetici hesabi: SMOKE_ADMIN_EMAIL / SMOKE_ADMIN_PASSWORD, yoksa .env'deki IDENTITY_BOOTSTRAP_ADMIN_* degerleri.
 set -euo pipefail
 
 G="${1:-http://localhost:8080}"
@@ -10,9 +11,45 @@ fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
 id_of() { sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -1; }
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
+# Token alindiktan sonra TUM curl cagrilari otomatik olarak Authorization basligi tasir.
+TOKEN=""
+curl() { if [ -n "$TOKEN" ]; then command curl -H "Authorization: Bearer $TOKEN" "$@"; else command curl "$@"; fi; }
+env_value() { [ -f .env ] && grep -E "^$1=" .env | head -1 | cut -d= -f2- || true; }
+# JSON gövdeleri printf ile uretilir: macOS bash 3.2, "$(... -d "{...}")" icindeki ic ice tirnakli suslu parantezleri bozar.
+login_body() { printf '{"email":"%s","password":"%s"}' "$1" "$2"; }
+refresh_body() { printf '{"refreshToken":"%s"}' "$1"; }
+json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -1; }
+
 echo "Smoke test -> $G"
 
 [ "$(status "$G/actuator/health")" = 200 ] && pass "gateway health" || fail "gateway health"
+
+# ---- Identity & gateway guvenligi (Milestone 6) ----
+ADMIN_EMAIL="${SMOKE_ADMIN_EMAIL:-$(env_value IDENTITY_BOOTSTRAP_ADMIN_EMAIL)}"
+ADMIN_PASSWORD="${SMOKE_ADMIN_PASSWORD:-$(env_value IDENTITY_BOOTSTRAP_ADMIN_PASSWORD)}"
+[ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ] || fail "admin credentials missing (set SMOKE_ADMIN_EMAIL/SMOKE_ADMIN_PASSWORD or .env)"
+[ "$(status "$G/api/v1/products")" = 401 ] && pass "no token -> 401 (protected API)" || fail "unauthenticated access allowed"
+[ "$(status "$G/api/v1/orders" -H 'Authorization: Bearer not.a.token')" = 401 ] && pass "garbage token -> 401" || fail "garbage token accepted"
+BODY=$(login_body "$ADMIN_EMAIL" "wrong-Password-1")
+[ "$(status -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$BODY")" = 401 ] && pass "wrong password -> 401" || fail "wrong password"
+BODY=$(login_body "$ADMIN_EMAIL" "$ADMIN_PASSWORD")
+LOGIN=$(command curl -sf -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$BODY") || fail "admin login failed"
+TOKEN=$(echo "$LOGIN" | json_field accessToken)
+[ -n "$TOKEN" ] && pass "admin login -> JWT access token" || fail "no access token"
+ME=$(curl -sf "$G/api/v1/auth/me"); ADMIN_ID=$(echo "$ME" | json_field id)
+[ -n "$ADMIN_ID" ] && pass "authenticated request through the gateway (/auth/me)" || fail "auth/me"
+
+# Bildirim abonelikleri (olaylar uretilmeden ONCE): olumlu alici, basarisiz olacak alici ve uygulama ici gelen kutusu
+OK_MAIL="smoke-$SUFFIX@example.com"; BAD_MAIL="smoke-$SUFFIX@fail.example"
+sub() { curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/notifications/subscriptions" -H 'Content-Type: application/json' \
+  -d "{\"channel\":\"$1\",\"target\":\"$2\",\"eventType\":\"$3\"}"; }
+for ev in OrderFailed OrderCancelled OrderDelivered; do
+  [ "$(sub EMAIL "$OK_MAIL" $ev)" = 201 ] || fail "subscribe $ev"
+done
+INAPP=$(sub IN_APP "$ADMIN_ID" OrderDelivered)   # onceki kosudan kalmis olabilir (409)
+[ "$(sub EMAIL "$BAD_MAIL" OrderFailed)" = 201 ] && { [ "$INAPP" = 201 ] || [ "$INAPP" = 409 ]; } \
+  && pass "notification subscriptions created (email, failing email, in-app)" || fail "subscriptions"
+[ "$(sub EMAIL "$OK_MAIL" OrderFailed)" = 409 ] && pass "duplicate subscription -> 409" || fail "duplicate subscription"
 
 CAT=$(curl -sf -X POST "$G/api/v1/categories" -H 'Content-Type: application/json' \
   -d "{\"name\":\"smoke-$SUFFIX\"}" | id_of)
@@ -169,6 +206,84 @@ curl -sf "$G/api/v1/orders/$ORD4/status" | grep -q '"failureReason":"SHIPMENT_CR
 AFTER=$(curl -sf "$G/api/v1/inventory/$WH/$PROD" | sed -n 's/.*"availableQuantity":\([0-9.]*\).*/\1/p')
 [ "${AFTER%.*}" = "$((${BEFORE%.*} + 20000))" ] && pass "compensation: reservation released (available $AFTER)" || fail "stock after shipment failure (before=$BEFORE after=$AFTER)"
 
+
+# ---- Yetkilendirme: rol bazli (403) ve magaza kapsami (Milestone 6) ----
+STORE2=$(curl -sf -X POST "$G/api/v1/stores" -H 'Content-Type: application/json' \
+  -d "{\"code\":\"SMK-ST2-$SUFFIX\",\"name\":\"Other Store\",\"city\":\"Ankara\"}" | id_of)
+OP_MAIL="operator-$SUFFIX@example.com"; OP_PASS="Op3rator-Smoke-$SUFFIX"
+OP=$(curl -sf -X POST "$G/api/v1/users" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$OP_MAIL\",\"displayName\":\"Store Operator\",\"password\":\"$OP_PASS\",\"roles\":[\"STORE_OPERATOR\"],\"storeId\":\"$STORE\"}" | id_of)
+[ -n "$OP" ] && pass "store operator user created (bound to the smoke store)" || fail "create operator"
+OP_BODY=$(login_body "$OP_MAIL" "$OP_PASS")
+OP_LOGIN=$(command curl -sf -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$OP_BODY")
+OP_TOKEN=$(echo "$OP_LOGIN" | json_field accessToken); OP_REFRESH=$(echo "$OP_LOGIN" | json_field refreshToken)
+as_op() { command curl -H "Authorization: Bearer $OP_TOKEN" "$@"; }
+code_op() { as_op -s -o /dev/null -w '%{http_code}' "$@"; }
+ADJ_BODY=$(printf '{"warehouseId":"%s","productId":"%s","type":"IN","quantity":1}' "$WH" "$PROD")
+[ "$(code_op -X POST "$G/api/v1/inventory/adjustments" -H 'Content-Type: application/json' -d "$ADJ_BODY")" = 403 ] \
+  && pass "store operator cannot adjust stock -> 403" || fail "stock adjustment allowed for store operator"
+[ "$(code_op -X POST "$G/api/v1/products" -H 'Content-Type: application/json' -d '{}')" = 403 ] \
+  && pass "store operator cannot write products -> 403 (even with an invalid body)" || fail "product write allowed"
+[ "$(code_op "$G/api/v1/users")" = 403 ] && pass "store operator cannot manage users -> 403" || fail "user list allowed"
+[ "$(code_op "$G/api/v1/orders/$ORD3")" = 200 ] && pass "store operator sees their own store's order" || fail "own order not visible"
+OTHER=$(curl -sf -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' \
+  -d "{\"storeId\":\"$STORE2\",\"warehouseId\":\"$WH\",\"items\":[{\"productId\":\"$PROD\",\"quantity\":1,\"unit\":\"PIECE\"}]}" | id_of)
+[ "$(code_op "$G/api/v1/orders/$OTHER")" = 404 ] && pass "another store's order -> 404 (no IDOR)" || fail "IDOR: other store's order visible"
+[ "$(code_op -X POST "$G/api/v1/orders/$OTHER/cancel")" = 404 ] && pass "cancelling another store's order -> 404" || fail "IDOR: cancel"
+as_op -sf "$G/api/v1/orders?size=200" | grep -q "$OTHER" && fail "listing leaks another store's order" || pass "order listing is scoped to the operator's store"
+
+# Refresh token rotasyonu ve yeniden kullanim tespiti
+R2=$(command curl -sf -X POST "$G/api/v1/auth/refresh" -H 'Content-Type: application/json' -d "$(refresh_body "$OP_REFRESH")")
+NEW_REFRESH=$(echo "$R2" | json_field refreshToken)
+OLD_BODY=$(refresh_body "$OP_REFRESH"); NEW_BODY=$(refresh_body "$NEW_REFRESH")
+[ -n "$NEW_REFRESH" ] && [ "$NEW_REFRESH" != "$OP_REFRESH" ] && pass "refresh token rotated" || fail "refresh rotation"
+[ "$(status -X POST "$G/api/v1/auth/refresh" -H 'Content-Type: application/json' -d "$OLD_BODY")" = 401 ] \
+  && pass "reusing a rotated refresh token -> 401" || fail "refresh reuse accepted"
+[ "$(status -X POST "$G/api/v1/auth/refresh" -H 'Content-Type: application/json' -d "$NEW_BODY")" = 401 ] \
+  && pass "reuse detection revoked the whole session family" || fail "family not revoked"
+LOGOUT_LOGIN=$(command curl -sf -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$OP_BODY")
+LOGOUT_REFRESH=$(echo "$LOGOUT_LOGIN" | json_field refreshToken); LOGOUT_BODY=$(refresh_body "$LOGOUT_REFRESH")
+[ "$(status -X POST "$G/api/v1/auth/logout" -H 'Content-Type: application/json' -d "$LOGOUT_BODY")" = 204 ] \
+  && [ "$(status -X POST "$G/api/v1/auth/refresh" -H 'Content-Type: application/json' -d "$LOGOUT_BODY")" = 401 ] \
+  && pass "logout revokes the refresh token" || fail "logout"
+[ "$(status "$G/actuator/gateway/routes" -H "Authorization: Bearer $TOKEN")" = 403 ] && pass "gateway actuator endpoints are closed (403)" || fail "gateway actuator exposed"
+
+# ---- Bildirimler (Milestone 6): Kafka -> bildirim gorevi -> RabbitMQ -> worker -> mock e-posta ----
+wait_notif() {  # $1 alici  $2 olay turu  $3 beklenen durum  $4 saniye -> bildirim kimligini yazdirir
+  for i in $(seq 1 "${4:-30}"); do
+    N=$(curl -sf "$G/api/v1/notifications?eventType=$2&size=200" | tr '{' '\n' | grep "\"recipient\":\"$1\"" | grep "\"status\":\"$3\"" | head -1)
+    [ -n "$N" ] && { echo "$N" | json_field id; return 0; }; sleep 1
+  done
+  return 1
+}
+NID=$(wait_notif "$OK_MAIL" OrderDelivered SENT 40) && pass "OrderDelivered -> email notification SENT (RabbitMQ -> worker -> mock adapter)" \
+  || fail "delivered notification not SENT"
+wait_notif "$OK_MAIL" OrderFailed SENT 30 >/dev/null && pass "OrderFailed -> email notification SENT" || fail "failed-order notification"
+wait_notif "$OK_MAIL" OrderCancelled SENT 30 >/dev/null && pass "OrderCancelled -> email notification SENT" || fail "cancelled-order notification"
+curl -sf "$G/api/v1/notifications/$NID" | grep -q "\"subject\":\"Order .* was delivered\"" && pass "notification content rendered from the order event" \
+  || fail "notification content"
+BAD=$(wait_notif "$BAD_MAIL" OrderFailed FAILED 60) && pass "undeliverable email: retried (blocking backoff), then FAILED" || fail "bad email not FAILED"
+curl -sf "$G/api/v1/notifications/$BAD" | grep -q '"attempts":3' && pass "retry policy: 3 attempts recorded" || fail "attempts"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/notifications/$BAD/retry")" = 202 ] && pass "FAILED notification re-queued via the retry API (202)" || fail "retry api"
+wait_notif "$BAD_MAIL" OrderFailed FAILED 60 >/dev/null && pass "re-queued notification ran the whole cycle again" || fail "retry cycle"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/notifications/$NID/retry")" = 409 ] && pass "retrying a SENT notification -> 409" || fail "retry of sent"
+curl -sf "$G/api/v1/notifications/inbox" | grep -q 'was delivered' && pass "in-app inbox has the delivery notification" || fail "inbox"
+MAN=$(curl -sf -X POST "$G/api/v1/notifications" -H 'Content-Type: application/json' \
+  -d "{\"recipient\":\"manual-$SUFFIX@example.com\",\"subject\":\"Manual\",\"body\":\"queued by hand\"}" | id_of)
+[ -n "$MAN" ] && pass "manual notification task queued (202)" || fail "manual enqueue"
+for i in $(seq 1 30); do curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && break; sleep 1; done
+curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && pass "manual task delivered" || fail "manual task not sent"
+[ "$(code_op "$G/api/v1/notifications")" = 403 ] && pass "store operator cannot read notification tasks -> 403" || fail "notification list allowed"
+
+# ---- Hiz siniri: auth uclari IP basina sinirlidir (gateway, Redis) ----
+GOT429=0
+for i in $(seq 1 25); do
+  [ "$(status -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$(login_body "nobody-$SUFFIX@example.com" "wrong-Password-1")")" = 429 ] && GOT429=1
+done
+[ "$GOT429" = 1 ] && pass "rate limit: rapid login attempts -> 429" || fail "no 429 after 25 rapid login attempts"
+[ "$(status "$G/api/v1/orders?size=1")" = 200 ] && pass "rate limit applies to auth endpoints only (API calls unaffected)" || fail "API throttled"
+echo "  (waiting 35s for the rate-limit bucket to refill so the next run starts clean)"; sleep 35
+
 # ---- Events (Milestone 3): Outbox -> Kafka -> Inventory referans modeli ----
 if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   echo "Event flow (needs the Docker Compose stack in the current directory):"
@@ -205,6 +320,15 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
     --topic inventory.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"orderId\": ?\"$ORDER\"" \
     && pass "InventoryReserved/Released published to inventory.events" || fail "inventory.events missing order events"
+  # Basarisiz bildirimin mesaji RabbitMQ'da dead-letter kuyrugunda kalir (broker seviyesinde gorunurluk).
+  for i in $(seq 1 10); do
+    DLQ=$(docker compose exec -T rabbitmq rabbitmqctl -q list_queues name messages 2>/dev/null | awk '$1=="notifications.email.dlq"{print $2}')
+    [ "${DLQ:-0}" -ge 1 ] && break; sleep 1
+  done
+  [ "${DLQ:-0}" -ge 1 ] && pass "RabbitMQ: failed notification is parked in notifications.email.dlq ($DLQ)" || fail "dlq empty"
+  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+    --topic order.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -E "\"eventType\": ?\"OrderDelivered\"" | grep -q "\"storeId\"" \
+    && pass "order lifecycle events carry the (additive) storeId field" || fail "storeId missing on OrderDelivered"
 else
   echo "(skipping event checks: Docker Compose stack not found in current directory)"
 fi

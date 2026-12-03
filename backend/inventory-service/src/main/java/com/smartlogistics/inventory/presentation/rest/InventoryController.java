@@ -1,5 +1,7 @@
 package com.smartlogistics.inventory.presentation.rest;
 
+import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.RequiresPermission;
 import com.smartlogistics.inventory.application.command.AdjustStockCommand;
 import com.smartlogistics.inventory.application.service.AdjustmentResult;
 import com.smartlogistics.inventory.application.service.ReservationResult;
@@ -46,6 +48,7 @@ public class InventoryController {
 
     @GetMapping
     @Operation(summary = "Stok listesi (depo/urun filtreli, sayfali)")
+    @RequiresPermission(Permissions.INVENTORY_READ)
     public PageResponse<StockItemResponse> list(
             @RequestParam(required = false) UUID warehouseId,
             @RequestParam(required = false) UUID productId,
@@ -58,6 +61,7 @@ public class InventoryController {
 
     @GetMapping("/{warehouseId}/{productId}")
     @Operation(summary = "Stok detayi (Redis cache-aside; en fazla TTL kadar eski olabilir)")
+    @RequiresPermission(Permissions.INVENTORY_READ)
     public StockItemResponse get(@PathVariable UUID warehouseId, @PathVariable UUID productId) {
         return StockItemResponse.from(stockService.get(warehouseId, productId));
     }
@@ -65,6 +69,7 @@ public class InventoryController {
     @PostMapping("/adjustments")
     @Operation(summary = "Stok girisi / cikisi / duzeltmesi",
             description = "Idempotency-Key header'i ile guvenle tekrar denenebilir; tekrar durumunda 200 doner.")
+    @RequiresPermission(Permissions.INVENTORY_ADJUST)
     public ResponseEntity<AdjustmentResponse> adjust(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody AdjustmentRequest request) {
@@ -78,6 +83,7 @@ public class InventoryController {
     @PostMapping("/reservations")
     @Operation(summary = "Siparis icin stok rezerve et (hepsi ya da hicbiri)",
             description = "orderId idempotency anahtaridir: ayni icerikle tekrar 200 + replayed=true doner.")
+    @RequiresPermission(Permissions.INVENTORY_RESERVE)
     public ResponseEntity<ReservationsResponse> reserve(@Valid @RequestBody ReservationRequest request) {
         ReservationResult result = reservationService.reserve(request.toCommand());
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
@@ -86,30 +92,35 @@ public class InventoryController {
 
     @GetMapping("/reservations")
     @Operation(summary = "Bir siparisin rezervasyonlari")
+    @RequiresPermission(Permissions.INVENTORY_READ)
     public List<ReservationResponse> reservationsByOrder(@RequestParam UUID orderId) {
         return reservationService.findByOrder(orderId).stream().map(ReservationResponse::from).toList();
     }
 
     @GetMapping("/reservations/{id}")
     @Operation(summary = "Rezervasyon detayi")
+    @RequiresPermission(Permissions.INVENTORY_READ)
     public ReservationResponse reservation(@PathVariable UUID id) {
         return ReservationResponse.from(reservationService.get(id));
     }
 
     @PostMapping("/reservations/{id}/release")
     @Operation(summary = "Rezervasyonu serbest birak (idempotent)")
+    @RequiresPermission(Permissions.INVENTORY_RESERVE)
     public ReservationResponse release(@PathVariable UUID id) {
         return ReservationResponse.from(reservationService.release(id));
     }
 
     @PostMapping("/orders/{orderId}/reservations/release")
     @Operation(summary = "Bir siparisin tum rezervasyonlarini serbest birak (saga compensation, idempotent)")
+    @RequiresPermission(Permissions.INVENTORY_RESERVE)
     public List<ReservationResponse> releaseByOrder(@PathVariable UUID orderId) {
         return reservationService.releaseByOrder(orderId).stream().map(ReservationResponse::from).toList();
     }
 
     @GetMapping("/movements")
     @Operation(summary = "Stok hareket gecmisi")
+    @RequiresPermission(Permissions.INVENTORY_READ)
     public PageResponse<MovementResponse> movements(
             @RequestParam(required = false) UUID warehouseId,
             @RequestParam(required = false) UUID productId,

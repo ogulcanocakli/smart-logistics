@@ -1,5 +1,7 @@
 package com.smartlogistics.warehouse.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import com.smartlogistics.warehouse.application.port.WarehouseEventPublisher;
 import com.smartlogistics.warehouse.domain.model.Warehouse;
@@ -30,6 +32,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "messaging.outbox.relay.enabled=false")
+@Import(TestSecurityConfiguration.class)
 @AutoConfigureMockMvc
 @Testcontainers
 class WarehouseOutboxIntegrationTest {

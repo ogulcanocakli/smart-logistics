@@ -1,5 +1,7 @@
 package com.smartlogistics.product.presentation.rest;
 
+import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.RequiresPermission;
 import com.smartlogistics.product.application.service.ProductService;
 import com.smartlogistics.product.domain.model.Product;
 import com.smartlogistics.product.domain.repository.PageQuery;
@@ -37,6 +39,7 @@ public class ProductController {
 
     @GetMapping
     @Operation(summary = "Urun listesi (arama, filtre ve sayfalama)")
+    @RequiresPermission(Permissions.PRODUCT_READ)
     public PageResponse<ProductResponse> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) UUID categoryId,
@@ -52,12 +55,14 @@ public class ProductController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Urun detayi")
+    @RequiresPermission(Permissions.PRODUCT_READ)
     public ProductResponse get(@PathVariable UUID id) {
         return ProductResponse.from(service.get(id));
     }
 
     @PostMapping
     @Operation(summary = "Urun olustur")
+    @RequiresPermission(Permissions.PRODUCT_WRITE)
     public ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductRequest request) {
         Product created = service.create(request.toCommand());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}")
@@ -67,12 +72,14 @@ public class ProductController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Urun guncelle")
+    @RequiresPermission(Permissions.PRODUCT_WRITE)
     public ProductResponse update(@PathVariable UUID id, @Valid @RequestBody ProductRequest request) {
         return ProductResponse.from(service.update(id, request.toCommand()));
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Urunu pasiflestir (kayit silinmez)")
+    @RequiresPermission(Permissions.PRODUCT_WRITE)
     public ResponseEntity<Void> deactivate(@PathVariable UUID id) {
         service.deactivate(id);
         return ResponseEntity.noContent().build();

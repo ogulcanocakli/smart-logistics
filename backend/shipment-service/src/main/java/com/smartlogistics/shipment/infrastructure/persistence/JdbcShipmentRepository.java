@@ -182,7 +182,7 @@ class JdbcShipmentRepository implements ShipmentRepository {
     }
 
     @Override
-    public PageResult<Shipment> search(ShipmentStatus status, UUID orderId, PageQuery pq) {
+    public PageResult<Shipment> search(ShipmentStatus status, UUID orderId, UUID storeId, PageQuery pq) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         Map<String, Object> params = new HashMap<>();
         if (status != null) {
@@ -192,6 +192,10 @@ class JdbcShipmentRepository implements ShipmentRepository {
         if (orderId != null) {
             where.append(" AND order_id = :orderId");
             params.put("orderId", orderId);
+        }
+        if (storeId != null) {
+            where.append(" AND store_id = :storeId");
+            params.put("storeId", storeId);
         }
         long total = jdbc.sql("SELECT count(*) FROM shipments" + where).params(params).query(Long.class).single();
         List<Row> rows = jdbc.sql("SELECT " + COLUMNS + " FROM shipments" + where + " ORDER BY "

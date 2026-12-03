@@ -1,5 +1,9 @@
 package com.smartlogistics.order.presentation.rest;
 
+import com.smartlogistics.security.CurrentUser;
+import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.RequiresPermission;
+import com.smartlogistics.order.domain.exception.StoreNotFoundException;
 import com.smartlogistics.order.application.service.StoreService;
 import com.smartlogistics.order.domain.model.Store;
 import com.smartlogistics.order.presentation.request.StoreRequest;
@@ -33,18 +37,24 @@ public class StoreController {
 
     @GetMapping
     @Operation(summary = "Magaza listesi")
+    @RequiresPermission(Permissions.STORE_READ)
     public List<StoreResponse> list() {
-        return service.list().stream().map(StoreResponse::from).toList();
+        return service.list().stream().filter(s -> CurrentUser.canAccessStore(s.id())).map(StoreResponse::from).toList();
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Magaza detayi")
+    @RequiresPermission(Permissions.STORE_READ)
     public StoreResponse get(@PathVariable UUID id) {
+        if (!CurrentUser.canAccessStore(id)) {
+            throw new StoreNotFoundException(id);
+        }
         return StoreResponse.from(service.get(id));
     }
 
     @PostMapping
     @Operation(summary = "Magaza (teslimat noktasi) olustur")
+    @RequiresPermission(Permissions.STORE_WRITE)
     public ResponseEntity<StoreResponse> create(@Valid @RequestBody StoreRequest request) {
         Store created = service.create(request.code(), request.name(), request.city());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}").buildAndExpand(created.id())

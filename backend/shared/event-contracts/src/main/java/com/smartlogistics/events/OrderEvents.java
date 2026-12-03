@@ -34,16 +34,21 @@ public final class OrderEvents {
     public record OrderReadyForShipment(UUID orderId, String orderNumber, UUID shipmentId) {
     }
 
+    /*
+     * Surum notu (OrderShipped, OrderDelivered, OrderFailed, OrderCancelled): storeId v1'e SONRADAN eklenen opsiyonel
+     * alandir (Notification Service magaza bazli abonelik icin kullanir). Eski mesajlarda null gelir.
+     */
+
     /** Sevkiyat depodan cikti (Shipment'in ShipmentDispatched event'inden turetilir). */
-    public record OrderShipped(UUID orderId, String orderNumber, UUID shipmentId) {
+    public record OrderShipped(UUID orderId, String orderNumber, UUID shipmentId, UUID storeId) {
     }
 
     /** Siparis teslim edildi (Shipment'in ShipmentDelivered event'inden turetilir). */
-    public record OrderDelivered(UUID orderId, String orderNumber, UUID shipmentId) {
+    public record OrderDelivered(UUID orderId, String orderNumber, UUID shipmentId, UUID storeId) {
     }
 
     /** Siparis basarisiz oldu (ornegin stok yetersiz). Rezervasyon olusmadigi icin compensation gerekmez. */
-    public record OrderFailed(UUID orderId, String orderNumber, String reason, String detail) {
+    public record OrderFailed(UUID orderId, String orderNumber, String reason, String detail, UUID storeId) {
     }
 
     /**
@@ -54,6 +59,6 @@ public final class OrderEvents {
     }
 
     /** Iptal tamamlandi (compensation onaylandi). */
-    public record OrderCancelled(UUID orderId, String orderNumber, String reason) {
+    public record OrderCancelled(UUID orderId, String orderNumber, String reason, UUID storeId) {
     }
 }

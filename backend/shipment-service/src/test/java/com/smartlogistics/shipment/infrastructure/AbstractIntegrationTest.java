@@ -1,5 +1,7 @@
 package com.smartlogistics.shipment.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.smartlogistics.events.Topics;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -22,6 +24,7 @@ import java.util.concurrent.ExecutionException;
  * <p>Mesajlasma testleri disindaki context'lerde outbox relay ve Kafka listener'lari KAPALIDIR; onbellekte kalan
  * eski context'ler baska testlerin outbox satirlarini yayinlamasin veya mesajlarini tuketmesin diye.
  */
+@Import(TestSecurityConfiguration.class)
 @SpringBootTest(properties = {"messaging.outbox.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
 abstract class AbstractIntegrationTest {
 

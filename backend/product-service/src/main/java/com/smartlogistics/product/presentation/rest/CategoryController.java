@@ -1,5 +1,7 @@
 package com.smartlogistics.product.presentation.rest;
 
+import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.RequiresPermission;
 import com.smartlogistics.product.application.service.CategoryService;
 import com.smartlogistics.product.domain.model.Category;
 import com.smartlogistics.product.presentation.request.CategoryRequest;
@@ -34,18 +36,21 @@ public class CategoryController {
 
     @GetMapping
     @Operation(summary = "Kategori listesi")
+    @RequiresPermission(Permissions.PRODUCT_READ)
     public List<CategoryResponse> list() {
         return service.list().stream().map(CategoryResponse::from).toList();
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Kategori detayi")
+    @RequiresPermission(Permissions.PRODUCT_READ)
     public CategoryResponse get(@PathVariable UUID id) {
         return CategoryResponse.from(service.get(id));
     }
 
     @PostMapping
     @Operation(summary = "Kategori olustur")
+    @RequiresPermission(Permissions.PRODUCT_WRITE)
     public ResponseEntity<CategoryResponse> create(@Valid @RequestBody CategoryRequest request) {
         Category created = service.create(request.toCommand());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}")
@@ -55,6 +60,7 @@ public class CategoryController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Kategori guncelle")
+    @RequiresPermission(Permissions.PRODUCT_WRITE)
     public CategoryResponse update(@PathVariable UUID id, @Valid @RequestBody CategoryRequest request) {
         return CategoryResponse.from(service.update(id, request.toCommand()));
     }

@@ -41,7 +41,7 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
 
     @Override
     public void orderFailed(Order o, String reason, String detail) {
-        publish(o, EventTypes.ORDER_FAILED, new OrderEvents.OrderFailed(o.getId(), o.getOrderNumber(), reason, detail));
+        publish(o, EventTypes.ORDER_FAILED, new OrderEvents.OrderFailed(o.getId(), o.getOrderNumber(), reason, detail, o.getStoreId()));
     }
 
     @Override
@@ -53,7 +53,8 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
     @Override
     public void orderCancelled(Order o) {
         publish(o, EventTypes.ORDER_CANCELLED,
-                new OrderEvents.OrderCancelled(o.getId(), o.getOrderNumber(), o.getCancellationReason()));
+                new OrderEvents.OrderCancelled(o.getId(), o.getOrderNumber(), o.getCancellationReason(),
+                        o.getStoreId()));
     }
 
     @Override
@@ -65,13 +66,13 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
     @Override
     public void orderShipped(Order o) {
         publish(o, EventTypes.ORDER_SHIPPED,
-                new OrderEvents.OrderShipped(o.getId(), o.getOrderNumber(), o.getShipmentId()));
+                new OrderEvents.OrderShipped(o.getId(), o.getOrderNumber(), o.getShipmentId(), o.getStoreId()));
     }
 
     @Override
     public void orderDelivered(Order o) {
         publish(o, EventTypes.ORDER_DELIVERED,
-                new OrderEvents.OrderDelivered(o.getId(), o.getOrderNumber(), o.getShipmentId()));
+                new OrderEvents.OrderDelivered(o.getId(), o.getOrderNumber(), o.getShipmentId(), o.getStoreId()));
     }
 
     private static List<OrderEvents.OrderItem> items(Order o) {

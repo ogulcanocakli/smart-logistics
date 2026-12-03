@@ -74,21 +74,21 @@ public class ShipmentService {
         return shipments.findById(id).orElseThrow(() -> new ShipmentNotFoundException(id));
     }
 
-    public PageResult<Shipment> search(ShipmentStatus status, UUID orderId, PageQuery pageQuery) {
-        return shipments.search(status, orderId, pageQuery);
+    public PageResult<Shipment> search(ShipmentStatus status, UUID orderId, UUID storeId, PageQuery pageQuery) {
+        return shipments.search(status, orderId, storeId, pageQuery);
     }
 
     /**
      * READY -> DISPATCHED. Idempotent: zaten DISPATCHED ise degisiklik yapmaz. READY degilse (siparis henuz
      * hazirlanmadiysa) 409.
      */
-    public Shipment dispatch(UUID id, DispatchCommand cmd) {
+    public Shipment dispatch(UUID id, DispatchCommand cmd, String actor) {
         return tx.execute(status -> {
             Shipment shipment = get(id);
             if (shipment.getStatus() == ShipmentStatus.DISPATCHED) {
                 return shipment;
             }
-            shipment.dispatch(cmd.carrier(), cmd.vehiclePlate(), cmd.driverName(), cmd.packageCount(), ACTOR_API,
+            shipment.dispatch(cmd.carrier(), cmd.vehiclePlate(), cmd.driverName(), cmd.packageCount(), actor,
                     Instant.now(clock));
             shipments.update(shipment);
             events.shipmentDispatched(shipment);
@@ -104,7 +104,7 @@ public class ShipmentService {
      * durum degismez. PostgreSQL commit'i sonradan basarisiz olursa belge yetim kalir; upsert oldugu icin yeniden
      * denemede ezilir ve sevkiyat DELIVERED olmadikca hicbir yerde gosterilmez.
      */
-    public Shipment deliver(UUID id, DeliverCommand cmd) {
+    public Shipment deliver(UUID id, DeliverCommand cmd, String actor) {
         return tx.execute(status -> {
             Shipment shipment = get(id);
             if (shipment.getStatus() == ShipmentStatus.DELIVERED) {
@@ -119,7 +119,7 @@ public class ShipmentService {
                 throw new IllegalArgumentException("receivedBy must not be blank");
             }
             documents.save(new DeliveryDocument(id, shipment.getOrderId(), receivedBy, trimToNull(cmd.notes()), now, now));
-            shipment.deliver(receivedBy, ACTOR_API, now);
+            shipment.deliver(receivedBy, actor, now);
             shipments.update(shipment);
             events.shipmentDelivered(shipment);
             log.info("Shipment {} delivered to {}", shipment.getShipmentNumber(), receivedBy);

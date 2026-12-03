@@ -1,5 +1,7 @@
 package com.smartlogistics.shipment.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import com.smartlogistics.events.EventEnvelope;
 import com.smartlogistics.events.EventTypes;
@@ -34,6 +36,7 @@ import static org.awaitility.Awaitility.await;
  * ShipmentCreationFailed, OrderReadyForShipment -> READY, OrderCancellationRequested -> CANCELLED ve sevk/teslim
  * event'lerinin yayinlanmasi.
  */
+@Import(TestSecurityConfiguration.class)
 @SpringBootTest(properties = {
         "shipment.max-total-quantity=100",
         "messaging.outbox.relay.poll-interval=100ms",
@@ -296,12 +299,12 @@ class ShipmentSagaIntegrationTest extends AbstractIntegrationTest {
         sendReady(orderId);
         awaitStatus(orderId, "READY");
 
-        shipmentService.dispatch(shipmentId, new DispatchCommand("Carrier A", "34 ABC 123", "Ali", 2));
+        shipmentService.dispatch(shipmentId, new DispatchCommand("Carrier A", "34 ABC 123", "Ali", 2), "test");
         UUID late = sendCancellation(orderId); // sevk edilmis sevkiyat iptal edilmez
         awaitProcessed(late);
         assertThat(repository.findById(shipmentId).orElseThrow().getStatus().name()).isEqualTo("DISPATCHED");
 
-        shipmentService.deliver(shipmentId, new DeliverCommand("Store Manager", null));
+        shipmentService.deliver(shipmentId, new DeliverCommand("Store Manager", null), "test");
 
         List<ConsumerRecord<String, String>> events = shipmentEvents(orderId, 3);
         assertThat(types(events)).containsExactly("ShipmentCreated", "ShipmentDispatched", "ShipmentDelivered");

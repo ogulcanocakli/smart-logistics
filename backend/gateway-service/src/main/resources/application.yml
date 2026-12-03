@@ -1,6 +1,12 @@
 spring:
   application:
     name: gateway-service
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 1s
   cloud:
     gateway:
       server:
@@ -18,6 +24,30 @@ spring:
                 exposed-headers: X-Correlation-Id,Location
                 max-age: 3600
           routes:
+            # Kimliksiz erisilebilen auth uclari: IP basina hiz siniri (kaba kuvvet/credential stuffing onlemi).
+            # Maliyet 6 jeton, dolum 2 jeton/sn, kova 60 => surekli ~20 istek/dk, ani en fazla 10 istek. Asimda 429.
+            # Hesap bazli kilitleme ayrica Identity Service'tedir. Redis erisilemezse sinirlayici acik kalir (fail-open);
+            # bu bilincli bir erisilebilirlik tercihidir ve runbook'ta belgelidir.
+            - id: identity-auth-public
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/auth/login,/api/v1/auth/refresh,/api/v1/auth/logout
+                - Method=POST
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${GATEWAY_AUTH_RATE_REPLENISH:2}
+                    redis-rate-limiter.burstCapacity: ${GATEWAY_AUTH_RATE_BURST:60}
+                    redis-rate-limiter.requestedTokens: ${GATEWAY_AUTH_RATE_COST:6}
+            - id: identity-service
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8086}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/roles/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8087}
+              predicates:
+                - Path=/api/v1/notifications/**
             - id: product-service
               uri: ${PRODUCT_SERVICE_URL:http://localhost:8081}
               predicates:
@@ -41,6 +71,12 @@ spring:
           httpclient:
             connect-timeout: 2000
             response-timeout: 10s
+
+smartlogistics:
+  security:
+    jwt:
+      # Identity Service'in genel anahtari (PEM). Ozel anahtar gateway'de BULUNMAZ.
+      public-key-location: ${SECURITY_JWT_PUBLIC_KEY_LOCATION:file:./secrets/jwt/public.pem}
 
 server:
   port: ${SERVER_PORT:8080}

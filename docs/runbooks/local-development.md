@@ -11,7 +11,8 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 ## Tüm sistemi çalıştırma
 ```bash
-cp .env.example .env            # değerleri değiştir
+cp .env.example .env            # değerleri değiştir (ilk yönetici parolası dahil)
+./scripts/generate-jwt-keys.sh  # JWT anahtarları (secrets/jwt/; repoya girmez) — runbook: security-and-keys.md
 docker compose up -d --build
 docker compose ps               # hepsi healthy olmalı
 ./scripts/smoke-test.sh         # gateway üzerinden uçtan uca doğrulama
@@ -25,6 +26,8 @@ docker compose ps               # hepsi healthy olmalı
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |
 | Order Swagger UI | http://localhost:8084/swagger-ui.html |
 | Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
+| Identity Swagger UI | http://localhost:8086/swagger-ui.html |
+| Notification Swagger UI | http://localhost:8087/swagger-ui.html |
 | MongoDB | localhost:27017 (yönetici: `.env` → `MONGO_ROOT_USER`) |
 | RabbitMQ yönetim | http://localhost:15672 |
 | PostgreSQL | localhost:5432 (yönetici: `.env` → `POSTGRES_USER`) |
@@ -35,7 +38,8 @@ docker compose ps               # hepsi healthy olmalı
 docker compose up -d postgres redis kafka rabbitmq
 ```
 Servisler varsayılan olarak `localhost:5432` ve `*_db` adlarını kullanır; şifreyi `PRODUCT_DB_PASSWORD` /
-`WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` / `ORDER_DB_PASSWORD` / `SHIPMENT_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+`WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` / `ORDER_DB_PASSWORD` / `SHIPMENT_DB_PASSWORD` / `IDENTITY_DB_PASSWORD` / `NOTIFICATION_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
+İş servisleri JWT'yi doğrulamak için genel anahtarı okur: `SECURITY_JWT_PUBLIC_KEY_LOCATION=file:./secrets/jwt/public.pem` (varsayılan; `generate-jwt-keys.sh` sonrası çalışır). Identity ayrıca `IDENTITY_JWT_PRIVATE_KEY_LOCATION` (varsayılan `file:./secrets/jwt/private.pem`) ve `IDENTITY_BOOTSTRAP_ADMIN_*` ister. Notification `RABBITMQ_USER/PASSWORD` ve `NOTIFICATION_DB_PASSWORD` kullanır.
 Inventory ayrıca `REDIS_PASSWORD` kullanır (Redis `localhost:6379`); Redis kapalıysa servis cache'siz çalışır.
 
 ## Build ve test

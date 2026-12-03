@@ -1,5 +1,7 @@
 package com.smartlogistics.inventory.infrastructure;
 
+import com.smartlogistics.security.testing.TestSecurityConfiguration;
+import org.springframework.context.annotation.Import;
 import com.smartlogistics.events.Topics;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -25,6 +27,7 @@ import java.util.concurrent.ExecutionException;
  * outbox satirlarini yayinlar veya mesajlarini tuketirdi. Mesajlasma testi bunu kendi @SpringBootTest'inde acar.
  */
 @SpringBootTest(properties = {"messaging.outbox.relay.enabled=false", "spring.kafka.listener.auto-startup=false"})
+@Import(TestSecurityConfiguration.class)
 abstract class AbstractIntegrationTest {
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");

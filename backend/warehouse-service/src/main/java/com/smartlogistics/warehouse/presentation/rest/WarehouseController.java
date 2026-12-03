@@ -1,5 +1,7 @@
 package com.smartlogistics.warehouse.presentation.rest;
 
+import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.RequiresPermission;
 import com.smartlogistics.warehouse.application.service.WarehouseService;
 import com.smartlogistics.warehouse.domain.model.Warehouse;
 import com.smartlogistics.warehouse.domain.model.WarehouseLocation;
@@ -41,6 +43,7 @@ public class WarehouseController {
 
     @GetMapping
     @Operation(summary = "Depolari listele (arama, filtre ve sayfalama)")
+    @RequiresPermission(Permissions.WAREHOUSE_READ)
     public PageResponse<WarehouseResponse> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) WarehouseStatus status,
@@ -55,12 +58,14 @@ public class WarehouseController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Depo detayi")
+    @RequiresPermission(Permissions.WAREHOUSE_READ)
     public WarehouseResponse get(@PathVariable UUID id) {
         return WarehouseResponse.from(service.get(id));
     }
 
     @PostMapping
     @Operation(summary = "Depo olustur")
+    @RequiresPermission(Permissions.WAREHOUSE_WRITE)
     public ResponseEntity<WarehouseResponse> create(@Valid @RequestBody WarehouseRequest request) {
         Warehouse created = service.create(request.toCommand());
         URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}")
@@ -70,18 +75,21 @@ public class WarehouseController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Depo guncelle")
+    @RequiresPermission(Permissions.WAREHOUSE_WRITE)
     public WarehouseResponse update(@PathVariable UUID id, @Valid @RequestBody WarehouseRequest request) {
         return WarehouseResponse.from(service.update(id, request.toCommand()));
     }
 
     @GetMapping("/{id}/locations")
     @Operation(summary = "Deponun lokasyonlarini listele")
+    @RequiresPermission(Permissions.WAREHOUSE_READ)
     public List<LocationResponse> locations(@PathVariable UUID id) {
         return service.listLocations(id).stream().map(LocationResponse::from).toList();
     }
 
     @PostMapping("/{id}/locations")
     @Operation(summary = "Depoya lokasyon ekle")
+    @RequiresPermission(Permissions.WAREHOUSE_WRITE)
     public ResponseEntity<LocationResponse> addLocation(@PathVariable UUID id,
                                                         @Valid @RequestBody LocationRequest request) {
         WarehouseLocation created = service.addLocation(id, request.toCommand());

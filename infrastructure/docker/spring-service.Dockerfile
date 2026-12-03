@@ -15,9 +15,13 @@ COPY warehouse-service/pom.xml warehouse-service/pom.xml
 COPY inventory-service/pom.xml inventory-service/pom.xml
 COPY order-service/pom.xml order-service/pom.xml
 COPY shipment-service/pom.xml shipment-service/pom.xml
+COPY identity-service/pom.xml identity-service/pom.xml
+COPY notification-service/pom.xml notification-service/pom.xml
 COPY shared/event-contracts/pom.xml shared/event-contracts/pom.xml
 COPY shared/observability/pom.xml shared/observability/pom.xml
 COPY shared/messaging/pom.xml shared/messaging/pom.xml
+COPY shared/security/pom.xml shared/security/pom.xml
+COPY shared/security-test/pom.xml shared/security-test/pom.xml
 
 # Paylasilan modullerin kaynaklari ve servisin kaynaklari (BuildKit cache mount ~/.m2'yi build'ler arasi korur).
 COPY shared shared
