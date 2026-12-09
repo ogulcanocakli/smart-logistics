@@ -27,6 +27,8 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
+            <!-- opsiyonel: outbox/inbox yalnizca JDBC olan servislerde (kendi pom'larinda bildirirler); Search gibi veritabanisiz servisler almaz -->
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

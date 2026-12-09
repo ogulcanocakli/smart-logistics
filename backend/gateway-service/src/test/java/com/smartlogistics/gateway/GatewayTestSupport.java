@@ -54,7 +54,8 @@ final class GatewayTestSupport {
 
     static void register(DynamicPropertyRegistry registry) {
         String backend = "http://localhost:" + BACKEND.getAddress().getPort();
-        for (String name : List.of("PRODUCT", "WAREHOUSE", "INVENTORY", "ORDER", "SHIPMENT", "IDENTITY", "NOTIFICATION")) {
+        for (String name : List.of("PRODUCT", "WAREHOUSE", "INVENTORY", "ORDER", "SHIPMENT", "IDENTITY", "NOTIFICATION",
+                "SEARCH", "REPORTING")) {
             registry.add(name + "_SERVICE_URL", () -> backend);
         }
         registry.add("SECURITY_JWT_PUBLIC_KEY_LOCATION", () -> "file:" + PUBLIC_KEY_FILE);

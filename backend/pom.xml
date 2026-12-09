@@ -33,6 +33,8 @@
         <module>shipment-service</module>
         <module>identity-service</module>
         <module>notification-service</module>
+        <module>search-service</module>
+        <module>reporting-service</module>
     </modules>
 
     <properties>

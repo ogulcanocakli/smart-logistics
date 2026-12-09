@@ -1508,13 +1508,13 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 7 — Search & Reporting
 
-- [ ] Elasticsearch.
-- [ ] Product index.
-- [ ] Order index.
-- [ ] Shipment index.
-- [ ] Kafka projection consumer.
-- [ ] Reporting read model.
-- [ ] Dashboard summary API.
+- [x] Elasticsearch.
+- [x] Product index.
+- [x] Order index.
+- [x] Shipment index.
+- [x] Kafka projection consumer.
+- [x] Reporting read model.
+- [x] Dashboard summary API.
 
 **Kabul kriteri:** Arama indeksleri event'lerle güncellenebilmeli ve yeniden oluşturulabilmeli.
 
@@ -1779,14 +1779,14 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Shipment akışı tamamlandı.
 - [x] Identity ve authorization tamamlandı.
 - [x] Notification kuyruğu tamamlandı.
-- [ ] Search ve Reporting tamamlandı.
+- [x] Search ve Reporting tamamlandı.
 - [ ] Angular panel tamamlandı.
 - [ ] CI pipeline tamamlandı.
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–6 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 7 — Search & Reporting.  
+**Mevcut durum:** Milestone 0–7 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 8 — Angular Dashboard.  
 **Sonraki iş:** Elasticsearch, ürün/sipariş/sevkiyat indeksleri, Kafka projection consumer'ları, reporting read model ve dashboard summary API.
 
 **Uygulama notları (Milestone 0–6):**
@@ -1829,6 +1829,12 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
   - Notification: Kafka → `notifications` tablosu (RabbitMQ için outbox) → relay (yayın onaylı, **commit'ten sonra** yayın) → idempotent worker → mock e-posta; bloklayıcı retry (3 deneme), `FAILED` + DLQ,
     elle yeniden deneme API'si, abonelikler (kanal/olay/mağaza), uygulama içi gelen kutusu (kuyruğa girmez; blueprint taslağındaki `notification.in-app` kuyruğu oluşturulmadı), elle görev kuyruğa alma.
   - Boot 4.2'de RabbitMQ (0.9.1) için `spring-boot-starter-rabbitmq` gerekir (`spring-boot-starter-amqp` AMQP 1.0 istemcisidir).
+- Search & Reporting (Milestone 7): `search-service` (8088, Elasticsearch 9.2), `reporting-service` (8089, `reporting_db`), ADR-015, ADR-016, runbook `search-and-reporting.md`. Sapmalar/eklemeler:
+  - İkisi de yalnızca Kafka olaylarından beslenen **türetilmiş veridir** ve olaylardan yeniden oluşturulabilir (blueprint test #10 canlı doğrulandı: indeksler silindi, yeniden kuruldu, sayılar aynı). Olaylar süresiz saklanır (`retention.ms=-1`).
+  - Search: `products/orders/shipments` alias'ları + sürümlü fiziksel indeksler (`products-v1-<zaman>`), `dynamic: strict` mapping; sıraya duyarsız scripted upsert (ürün: en yeni olay kazanır; sipariş/sevkiyat: durum yalnızca ilerler). Yeniden oluşturma kesintisizdir (canlı tüketiciler duraklatılıp yetişme sonrası alias atomik taşınır).
+    Elasticsearch kimlik doğrulamalı, servis kısıtlı kullanıcıyla bağlanır. Mağaza operatörü yalnızca kendi mağazasını bulur. Elasticsearch yokken arama 503, servis hazır kalır.
+  - Reporting: `order_facts`, `shipment_facts`, `stock_levels` (delta, inbox ile tek sefer), `warehouse_refs`; dashboard `dataAsOf`/`rebuilding` bildirir; yeniden oluşturma yerindedir. `report:read` yalnızca yönetim rollerinde.
+  - Yeni izinler `search:read`, `search:admin`, `report:admin` (Identity V2 migration). `ShipmentCreated`'a opsiyonel `orderNumber`/`storeId` eklendi. `shared/messaging` JDBC'siz servisler için ikiye bölündü (`MessagingJdbcAutoConfiguration`) ve ortak `KafkaReplay` eklendi.
 - Inventory (Milestone 2) blueprint'ten şu bilinçli sapmalarla uygulandı (ayrıntı: ADR-008):
   - Eşzamanlılık `@Version` yerine koşullu atomik SQL UPDATE ile sağlanır; persistence JPA değil `JdbcClient`'tır.
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.

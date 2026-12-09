@@ -33,6 +33,12 @@ flowchart LR
     GW --> NT[notification-service :8087]
     NT --> PG7[(PostgreSQL<br/>notification_db)]
     K -. order events .-> NT
+    GW --> SE[search-service :8088]
+    SE --> ES[(Elasticsearch)]
+    K -. product/order/shipment events .-> SE
+    GW --> RP[reporting-service :8089]
+    RP --> PG8[(PostgreSQL<br/>reporting_db)]
+    K -. order/shipment/inventory/warehouse events .-> RP
     NT -. PENDING görevler .-> R[(RabbitMQ)]
     R -. worker + retry/DLQ .-> NT
 ```
@@ -46,7 +52,11 @@ gateway'in auth uçları hız sınırı için kullanılır. Token'ı yalnızca I
 3. **Satır bazlı yetki:** mağaza operatörü yalnızca kendi mağazasının verisini görür (başka mağazanın kaynağı 404).
 4. **Sırlar:** özel anahtar yalnızca Identity'de (Docker secret), repoda anahtar/parola yoktur; parolalar BCrypt; hiçbir şey loglanmaz.
 
-## Tamamlanan (Milestone 0–6)
+## Arama ve raporlama (Milestone 7)
+`search-service` (8088, Elasticsearch) ve `reporting-service` (8089, `reporting_db`) yalnızca Kafka olaylarından beslenen **türetilmiş** verilerdir ve olaylardan
+yeniden oluşturulabilir ([ADR-015](../adr/015-search-projection-and-rebuild.md), [ADR-016](../adr/016-reporting-read-model.md), [runbook](../runbooks/search-and-reporting.md)).
+
+## Tamamlanan (Milestone 0–7)
 - Identity & Notifications (Milestone 6): `identity-service` (kullanıcı/rol/izin, JWT + dönen refresh token, kilitleme),
   `shared/security` (doğrulama, izin anotasyonu, uç denetimi), gateway güvenliği + hız sınırı; `notification-service`
   ([ADR-014](../adr/014-notification-delivery-pipeline.md)): Kafka → bildirim tablosu → RabbitMQ (yayın onaylı) → idempotent worker →

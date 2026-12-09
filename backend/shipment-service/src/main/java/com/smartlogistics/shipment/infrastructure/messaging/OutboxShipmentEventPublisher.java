@@ -28,7 +28,8 @@ class OutboxShipmentEventPublisher implements ShipmentEventPublisher {
     @Override
     public void shipmentCreated(Shipment s) {
         publish(s.getId().toString(), EventTypes.SHIPMENT_CREATED,
-                new ShipmentEvents.ShipmentCreated(s.getId(), s.getShipmentNumber(), s.getOrderId(), s.getWarehouseId()));
+                new ShipmentEvents.ShipmentCreated(s.getId(), s.getShipmentNumber(), s.getOrderId(), s.getWarehouseId(),
+                        s.getOrderNumber(), s.getStoreId()));
     }
 
     @Override

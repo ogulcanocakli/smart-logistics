@@ -275,6 +275,70 @@ for i in $(seq 1 30); do curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"sta
 curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && pass "manual task delivered" || fail "manual task not sent"
 [ "$(code_op "$G/api/v1/notifications")" = 403 ] && pass "store operator cannot read notification tasks -> 403" || fail "notification list allowed"
 
+# ---- Arama ve raporlama (Milestone 7): olaylardan beslenen projection'lar ----
+wait_for() {  # $1 yol  $2 aranan desen (grep -E)  $3 saniye   [token otomatik]
+  for i in $(seq 1 "${3:-40}"); do
+    curl -sf "$G$1" 2>/dev/null | grep -qE "$2" && return 0; sleep 1
+  done; return 1
+}
+ORD3_NO=$(curl -sf "$G/api/v1/orders/$ORD3" | json_field orderNumber)
+OTHER_NO=$(curl -sf "$G/api/v1/orders/$OTHER" | json_field orderNumber)
+SHP_NO=$(curl -sf "$G/api/v1/shipments/$SHP" | json_field shipmentNumber)
+[ -n "$ORD3_NO" ] && [ -n "$OTHER_NO" ] && [ -n "$SHP_NO" ] || fail "could not read order/shipment numbers"
+
+# Ilk beklemede yeni tuketici grubu Kafka gecmisini (varsa zehirli mesajlar dahil: her biri DLT'ye gider, ~0,5 sn) yakalar.
+wait_for "/api/v1/search/products?q=SMK-$SUFFIX" "\"sku\":\"SMK-$SUFFIX\"" 240 \
+  && pass "search: product found by SKU (Kafka -> Elasticsearch projection)" || fail "search: product not indexed"
+wait_for "/api/v1/search/products?q=smk-$SUFFIX" "\"sku\":\"SMK-$SUFFIX\"" 5 && pass "search: SKU match is case-insensitive" || fail "search: case-insensitive SKU"
+wait_for "/api/v1/search/products?q=Smoke%20Produc" "Smoke Product v2" 5 \
+  && pass "search: name prefix finds the product with its LATEST name (ProductUpdated applied)" || fail "search: name prefix"
+wait_for "/api/v1/search/orders?q=$ORD3_NO" "\"orderNumber\":\"$ORD3_NO\"" 40 && pass "search: order found by number" || fail "search: order not indexed"
+wait_for "/api/v1/search/orders?q=$ORD3_NO" '"status":"DELIVERED"' 40 && pass "search: order status followed its lifecycle events (DELIVERED)" || fail "search: order status"
+wait_for "/api/v1/search/orders?status=DELIVERED&storeId=$STORE" "$ORD3_NO" 10 && pass "search: status + store filters" || fail "search: order filters"
+wait_for "/api/v1/search/shipments?q=$SHP_NO" "\"shipmentNumber\":\"$SHP_NO\"" 40 && pass "search: shipment found by number" || fail "search: shipment not indexed"
+wait_for "/api/v1/search/shipments?q=$SHP_NO" '"status":"DELIVERED"' 40 && pass "search: shipment status DELIVERED" || fail "search: shipment status"
+wait_for "/api/v1/search/orders?q=$OTHER_NO" "\"orderNumber\":\"$OTHER_NO\"" 40 || fail "search: other store's order not indexed"
+
+# Yetki: kimliksiz 401, magaza operatoru yalnizca kendi magazasini bulur, yonetim uclari yalnizca ADMIN
+[ "$(command curl -s -o /dev/null -w '%{http_code}' "$G/api/v1/search/products?q=x")" = 401 ] && pass "search: no token -> 401" || fail "search: unauthenticated"
+as_op -sf "$G/api/v1/search/orders?q=$ORD3_NO" | grep -q "\"orderNumber\":\"$ORD3_NO\"" \
+  && pass "search: store operator finds their own store's order" || fail "search: operator own order"
+as_op -sf "$G/api/v1/search/orders?q=$OTHER_NO" | grep -q '"totalElements":0' \
+  && pass "search: another store's order is invisible to the store operator" || fail "search: IDOR via search"
+[ "$(code_op "$G/api/v1/search/orders?storeId=$STORE2")" = 403 ] && pass "search: querying another store -> 403" || fail "search: foreign store filter"
+[ "$(code_op "$G/api/v1/search/products?q=SMK-$SUFFIX")" = 200 ] && pass "search: store operator can search products" || fail "search: operator products"
+[ "$(code_op -X POST "$G/api/v1/search/admin/rebuild")" = 403 ] && pass "search: rebuild is admin-only (operator -> 403)" || fail "search: rebuild permission"
+[ "$(code_op "$G/api/v1/reports/dashboard")" = 403 ] && pass "reports: store operator -> 403" || fail "reports: operator allowed"
+
+# Raporlar (PostgreSQL read model)
+wait_for "/api/v1/reports/orders/status" '"DELIVERED":[1-9]' 60 && pass "reports: order status distribution counts delivered orders" || fail "reports: order status"
+wait_for "/api/v1/reports/dashboard" '"dataAsOf"' 20 && pass "reports: dashboard reports data freshness (dataAsOf)" || fail "reports: dataAsOf"
+wait_for "/api/v1/reports/stock/warehouses" "\"code\":\"SMK-WH-$SUFFIX\"" 60 \
+  && pass "reports: warehouse stock summary (WarehouseCreated + StockAdjusted + reservations)" || fail "reports: warehouse stock"
+wait_for "/api/v1/reports/shipments/performance" '"avgHoursToDispatch"' 40 && pass "reports: shipment performance (dispatch/transit times)" || fail "reports: shipment performance"
+wait_for "/api/v1/reports/orders/daily?from=$(date -u +%Y-%m-%d)&to=$(date -u +%Y-%m-%d)" '"created":[1-9]' 40 \
+  && pass "reports: daily operation metrics" || fail "reports: daily metrics"
+[ "$(status "$G/api/v1/reports/orders/daily?from=2026-12-31&to=2026-01-01")" = 400 ] && pass "reports: invalid date range -> 400" || fail "reports: range validation"
+
+# Yeniden olusturma (blueprint test #10): indeksler Kafka olaylarindan yeniden kurulur, alias atomik tasinir
+idx() { curl -sf "$G/api/v1/search/admin/indices" | sed -n 's/.*"products":{[^}]*"indices":\["\([^"]*\)".*/\1/p'; }
+IDX_BEFORE=$(idx)
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/search/admin/rebuild")" = 202 ] && pass "search: rebuild accepted (202)" || fail "search: rebuild start"
+wait_for "/api/v1/search/admin/rebuild" '"state":"COMPLETED"' 180 && pass "search: indexes rebuilt from Kafka events" || fail "search: rebuild did not complete"
+IDX_AFTER=$(idx)
+[ -n "$IDX_AFTER" ] && [ "$IDX_AFTER" != "$IDX_BEFORE" ] && pass "search: alias moved to a new physical index ($IDX_AFTER)" || fail "search: alias did not move ($IDX_BEFORE -> $IDX_AFTER)"
+wait_for "/api/v1/search/orders?q=$ORD3_NO" '"status":"DELIVERED"' 5 && wait_for "/api/v1/search/products?q=SMK-$SUFFIX" "Smoke Product v2" 5 \
+  && wait_for "/api/v1/search/shipments?q=$SHP_NO" '"status":"DELIVERED"' 5 && pass "search: results identical after the rebuild" || fail "search: results differ after rebuild"
+
+ord_total() { curl -sf "$G/api/v1/reports/dashboard" | sed -n 's/.*"orders":{"total":\([0-9]*\).*/\1/p'; }
+stock_on_hand() { curl -sf "$G/api/v1/reports/stock/warehouses" | tr '{' '\n' | grep "\"code\":\"SMK-WH-$SUFFIX\"" | sed -n 's/.*"onHand":\([0-9.]*\).*/\1/p'; }
+TOTAL_BEFORE=$(ord_total); STOCK_BEFORE=$(stock_on_hand)
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/reports/admin/rebuild")" = 202 ] && pass "reports: read model rebuild accepted (202)" || fail "reports: rebuild start"
+wait_for "/api/v1/reports/admin/rebuild" '"state":"COMPLETED"' 180 && pass "reports: read model rebuilt from Kafka events" || fail "reports: rebuild did not complete"
+TOTAL_AFTER=$(ord_total); STOCK_AFTER=$(stock_on_hand)
+[ -n "$TOTAL_AFTER" ] && [ "$TOTAL_AFTER" = "$TOTAL_BEFORE" ] && pass "reports: order total unchanged by the rebuild ($TOTAL_AFTER)" || fail "reports: total changed ($TOTAL_BEFORE -> $TOTAL_AFTER)"
+[ -n "$STOCK_AFTER" ] && [ "$STOCK_AFTER" = "$STOCK_BEFORE" ] && pass "reports: warehouse stock unchanged by the rebuild (delta projection not double-counted)" || fail "reports: stock changed ($STOCK_BEFORE -> $STOCK_AFTER)"
+
 # ---- Hiz siniri: auth uclari IP basina sinirlidir (gateway, Redis) ----
 GOT429=0
 for i in $(seq 1 25); do
@@ -284,6 +348,10 @@ done
 [ "$(status "$G/api/v1/orders?size=1")" = 200 ] && pass "rate limit applies to auth endpoints only (API calls unaffected)" || fail "API throttled"
 echo "  (waiting 35s for the rate-limit bucket to refill so the next run starts clean)"; sleep 35
 
+topic_dump() {  # $1 topic: tum mesajlari yazdirir (hata durumunda bos)
+  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+    --topic "$1" --from-beginning --timeout-ms 4000 2>/dev/null || true
+}
 # ---- Events (Milestone 3): Outbox -> Kafka -> Inventory referans modeli ----
 if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   echo "Event flow (needs the Docker Compose stack in the current directory):"
@@ -310,15 +378,17 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   WH_REF=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d inventory_db -Atc \
     "select code from warehouse_refs where warehouse_id = '$WH'" 2>/dev/null || true)
   [ "$WH_REF" = "SMK-WH-$SUFFIX" ] && pass "Inventory consumed warehouse events -> warehouse_refs" || fail "warehouse_refs ($WH_REF)"
-  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
-    --topic order.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"eventType\": ?\"OrderCancelled\".*$ORD1|$ORD1.*\"eventType\": ?\"OrderCancelled\"" \
+  # Cikti once degiskene alinir: "grep -q" erken cikinca uretici SIGPIPE alir ve pipefail yanlis hata uretir (buyuk topic'lerde).
+  DUMP=$(topic_dump order.events)
+  grep -qE "\"eventType\": ?\"OrderCancelled\".*$ORD1|$ORD1.*\"eventType\": ?\"OrderCancelled\"" <<<"$DUMP" \
     && pass "OrderCreated/Confirmed/Cancelled published to order.events" || fail "order.events missing order events"
-  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
-    --topic shipment.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"eventType\": ?\"ShipmentDelivered\"" \
+  DUMP_ORDERS="$DUMP"
+  DUMP=$(topic_dump shipment.events)
+  grep -qE "\"eventType\": ?\"ShipmentDelivered\"" <<<"$DUMP" \
     && pass "ShipmentCreated/Dispatched/Delivered published to shipment.events" || fail "shipment.events missing"
-  curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH" >/dev/null && \
-  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
-    --topic inventory.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -qE "\"orderId\": ?\"$ORDER\"" \
+  curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH" >/dev/null || fail "inventory movements"
+  DUMP=$(topic_dump inventory.events)
+  grep -qE "\"orderId\": ?\"$ORDER\"" <<<"$DUMP" \
     && pass "InventoryReserved/Released published to inventory.events" || fail "inventory.events missing order events"
   # Basarisiz bildirimin mesaji RabbitMQ'da dead-letter kuyrugunda kalir (broker seviyesinde gorunurluk).
   for i in $(seq 1 10); do
@@ -326,8 +396,8 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
     [ "${DLQ:-0}" -ge 1 ] && break; sleep 1
   done
   [ "${DLQ:-0}" -ge 1 ] && pass "RabbitMQ: failed notification is parked in notifications.email.dlq ($DLQ)" || fail "dlq empty"
-  docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
-    --topic order.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -E "\"eventType\": ?\"OrderDelivered\"" | grep -q "\"storeId\"" \
+  DELIVERED_LINES=$(grep -E "\"eventType\": ?\"OrderDelivered\"" <<<"$DUMP_ORDERS" || true)
+  grep -q "\"storeId\"" <<<"$DELIVERED_LINES" \
     && pass "order lifecycle events carry the (additive) storeId field" || fail "storeId missing on OrderDelivered"
 else
   echo "(skipping event checks: Docker Compose stack not found in current directory)"

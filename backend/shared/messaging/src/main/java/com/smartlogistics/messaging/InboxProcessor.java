@@ -13,7 +13,7 @@ import java.util.UUID;
  * is basarisiz olursa kayit da geri alinir (retry mumkun); basarili olursa kayit ve etki birlikte kalicidir.
  * Ayni event'i eszamanli isleyen iki tuketici varsa ikincisi birincinin commit'ini bekler ve tekrar olarak elenir.
  */
-public class InboxProcessor {
+public class InboxProcessor implements EventProcessing {
 
     private static final Logger log = LoggerFactory.getLogger(InboxProcessor.class);
 
@@ -28,6 +28,7 @@ public class InboxProcessor {
     }
 
     /** @return true: event islendi; false: tekrar (daha once islenmisti), work calistirilmadi. */
+    @Override
     public boolean process(String consumer, UUID eventId, String eventType, Runnable work) {
         Boolean processed = tx.execute(status -> {
             if (!repository.markProcessed(eventId, consumer, eventType, clock.instant())) {

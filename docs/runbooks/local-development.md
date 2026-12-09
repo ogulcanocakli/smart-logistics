@@ -28,6 +28,9 @@ docker compose ps               # hepsi healthy olmalı
 | Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
 | Identity Swagger UI | http://localhost:8086/swagger-ui.html |
 | Notification Swagger UI | http://localhost:8087/swagger-ui.html |
+| Search Swagger UI | http://localhost:8088/swagger-ui.html |
+| Reporting Swagger UI | http://localhost:8089/swagger-ui.html |
+| Elasticsearch | http://localhost:9200 (kullanıcı `elastic`, parola `.env` → `ELASTIC_PASSWORD`) |
 | MongoDB | localhost:27017 (yönetici: `.env` → `MONGO_ROOT_USER`) |
 | RabbitMQ yönetim | http://localhost:15672 |
 | PostgreSQL | localhost:5432 (yönetici: `.env` → `POSTGRES_USER`) |
@@ -39,7 +42,7 @@ docker compose up -d postgres redis kafka rabbitmq
 ```
 Servisler varsayılan olarak `localhost:5432` ve `*_db` adlarını kullanır; şifreyi `PRODUCT_DB_PASSWORD` /
 `WAREHOUSE_DB_PASSWORD` / `INVENTORY_DB_PASSWORD` / `ORDER_DB_PASSWORD` / `SHIPMENT_DB_PASSWORD` / `IDENTITY_DB_PASSWORD` / `NOTIFICATION_DB_PASSWORD` ortam değişkeniyle ver (değer `.env` ile aynı olmalı).
-İş servisleri JWT'yi doğrulamak için genel anahtarı okur: `SECURITY_JWT_PUBLIC_KEY_LOCATION=file:./secrets/jwt/public.pem` (varsayılan; `generate-jwt-keys.sh` sonrası çalışır). Identity ayrıca `IDENTITY_JWT_PRIVATE_KEY_LOCATION` (varsayılan `file:./secrets/jwt/private.pem`) ve `IDENTITY_BOOTSTRAP_ADMIN_*` ister. Notification `RABBITMQ_USER/PASSWORD` ve `NOTIFICATION_DB_PASSWORD` kullanır.
+İş servisleri JWT'yi doğrulamak için genel anahtarı okur: `SECURITY_JWT_PUBLIC_KEY_LOCATION=file:./secrets/jwt/public.pem` (varsayılan; `generate-jwt-keys.sh` sonrası çalışır). Identity ayrıca `IDENTITY_JWT_PRIVATE_KEY_LOCATION` (varsayılan `file:./secrets/jwt/private.pem`) ve `IDENTITY_BOOTSTRAP_ADMIN_*` ister. Notification `RABBITMQ_USER/PASSWORD` ve `NOTIFICATION_DB_PASSWORD` kullanır. Search `ELASTICSEARCH_URI/USERNAME/PASSWORD` (kullanıcı `search_user`, parola `SEARCH_ES_PASSWORD`), Reporting `REPORTING_DB_PASSWORD` kullanır. Arama/rapor işletimi: [search-and-reporting.md](search-and-reporting.md).
 Inventory ayrıca `REDIS_PASSWORD` kullanır (Redis `localhost:6379`); Redis kapalıysa servis cache'siz çalışır.
 
 ## Build ve test

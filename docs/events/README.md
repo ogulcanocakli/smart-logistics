@@ -55,11 +55,11 @@ Hassas veri (parola, token, kişisel veri) payload'a konmaz; payload yalnızca t
 
 | Topic | Producer | Consumer (bugün) | Consumer (planlanan) |
 |---|---|---|---|
-| `product.events` | Product | Inventory (referans modeli) | Search, Reporting |
-| `warehouse.events` | Warehouse | Inventory (referans modeli) | Reporting |
-| `inventory.events` | Inventory | Order (saga) | Search, Reporting |
-| `order.events` | Order | Inventory (saga), Shipment (saga), Notification (`OrderCreated/Failed/Cancelled/Shipped/Delivered`) | Search, Reporting |
-| `shipment.events` | Shipment | Order (saga) | Search, Reporting, Notification |
+| `product.events` | Product | Inventory (referans modeli), Search (indeks) | — |
+| `warehouse.events` | Warehouse | Inventory (referans modeli), Reporting (depo adları) | — |
+| `inventory.events` | Inventory | Order (saga), Reporting (stok delta'ları) | — |
+| `order.events` | Order | Inventory (saga), Shipment (saga), Notification (`OrderCreated/Failed/Cancelled/Shipped/Delivered`), Search (indeks), Reporting (olgu tablosu) | — |
+| `shipment.events` | Shipment | Order (saga), Search (indeks), Reporting (olgu tablosu) | — |
 
 ## Event'ler (hepsi `eventVersion: 1`)
 
@@ -117,11 +117,15 @@ olarak sonuçlanır (DLT'ye gitmez).
 ### `shipment.events` — aggregate: `Shipment` (key = `shipmentId`; `ShipmentCreationFailed` için `orderId`)
 | Event | Ne zaman | Payload |
 |---|---|---|
-| `ShipmentCreated` | `OrderConfirmed` için sevkiyat planlandı (siparişe tekrar `OrderConfirmed` gelirse mevcut sevkiyat için yeniden duyurulur) | `shipmentId, shipmentNumber, orderId, warehouseId` |
+| `ShipmentCreated` | `OrderConfirmed` için sevkiyat planlandı (siparişe tekrar `OrderConfirmed` gelirse mevcut sevkiyat için yeniden duyurulur) | `shipmentId, shipmentNumber, orderId, warehouseId, orderNumber`², `storeId`² |
 | `ShipmentCreationFailed` | Sevkiyat iş kuralı nedeniyle planlanamadı (teknik hata değil; saga sonucu) | `orderId, reason, detail` — `reason`: `CAPACITY_EXCEEDED`, `INVALID_REQUEST` |
 | `ShipmentDispatched` | `READY → DISPATCHED` (tekrar çağrı event üretmez) | `shipmentId, orderId, carrier, vehiclePlate, packageCount, dispatchedAt` |
 | `ShipmentDelivered` | `DISPATCHED → DELIVERED` | `shipmentId, orderId, receivedBy, deliveredAt` |
 | `ShipmentCancelled` | Sevk edilmemiş sevkiyat, sipariş iptali/telafisi nedeniyle iptal edildi | `shipmentId, orderId, reason` |
+
+² `orderNumber` ve `storeId`, Milestone 7'de `ShipmentCreated`'a **opsiyonel alan olarak eklendi** (sürüm artmadı): Search ve Reporting bunlarla sevkiyatı siparişe/mağazaya bağlar. Eski mesajlarda `null` gelir.
+
+> **Saklama:** Search ve Reporting bu topic'leri baştan oynatarak yeniden kurulabildiğinden olaylar süresiz saklanır (`retention.ms=-1`, compose `kafka-init`; ADR-015/016).
 
 > `ShipmentRequested` (blueprint) kullanılmadı: komut adı yasağı (§10.3); sevkiyat talebi `OrderConfirmed`'ın kendisidir. `ShipmentCancelled` ve
 > `OrderReadyForShipment/Shipped/Delivered` blueprint listesinde yoktu; yaşam döngüsünü aşağı akış servislerine (Search, Reporting, Notification) duyurmak için eklendi.

@@ -29,6 +29,9 @@ public final class Permissions {
     public static final String NOTIFICATION_MANAGE = "notification:manage";
     public static final String NOTIFICATION_INBOX = "notification:inbox";
     public static final String REPORT_READ = "report:read";
+    public static final String REPORT_ADMIN = "report:admin";
+    public static final String SEARCH_READ = "search:read";
+    public static final String SEARCH_ADMIN = "search:admin";
 
     private Permissions() {
     }
@@ -37,6 +40,6 @@ public final class Permissions {
         return List.of(PRODUCT_READ, PRODUCT_WRITE, WAREHOUSE_READ, WAREHOUSE_WRITE, INVENTORY_READ, INVENTORY_ADJUST,
                 INVENTORY_RESERVE, STORE_READ, STORE_WRITE, ORDER_READ, ORDER_CREATE, ORDER_CANCEL, ORDER_PREPARE,
                 SHIPMENT_READ, SHIPMENT_DISPATCH, SHIPMENT_DELIVER, SHIPMENT_TRACK, USER_MANAGE, NOTIFICATION_MANAGE,
-                NOTIFICATION_INBOX, REPORT_READ);
+                NOTIFICATION_INBOX, REPORT_READ, REPORT_ADMIN, SEARCH_READ, SEARCH_ADMIN);
     }
 }

@@ -3,14 +3,14 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–6** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–7** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications, Search & Reporting).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
 ## Teknoloji
 Java 21 · Spring Boot 4.2 · Spring Cloud Gateway 2026.0 · PostgreSQL 17 · MongoDB 7 · Flyway · Redis · Apache Kafka (KRaft) ·
-RabbitMQ · Docker Compose · Testcontainers · springdoc-openapi
-(Planlanan: Elasticsearch, Angular, Prometheus/Grafana/Jaeger, Kubernetes)
+Elasticsearch · RabbitMQ · Docker Compose · Testcontainers · springdoc-openapi
+(Planlanan: Angular, Prometheus/Grafana/Jaeger, Kubernetes)
 
 ## Mimari
 ```mermaid
@@ -44,6 +44,12 @@ flowchart LR
     K -. order events .-> NT
     NT -. görev .-> MQ[(RabbitMQ)]
     MQ -. worker .-> NT
+    GW --> SE[Search Service]
+    K -. product/order/shipment events .-> SE
+    SE --> ES[(Elasticsearch)]
+    GW --> RP[Reporting Service]
+    K -. order/shipment/inventory/warehouse events .-> RP
+    RP --> PG8[(reporting_db)]
 ```
 Her servis kendi PostgreSQL database'ine ve kullanıcısına sahiptir (database-per-service).
 Ayrıntı: [`docs/architecture/overview.md`](docs/architecture/overview.md) ·
@@ -69,6 +75,9 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 | Shipment Swagger UI | http://localhost:8085/swagger-ui.html |
 | Identity Swagger UI | http://localhost:8086/swagger-ui.html |
 | Notification Swagger UI | http://localhost:8087/swagger-ui.html |
+| Search Swagger UI | http://localhost:8088/swagger-ui.html |
+| Reporting Swagger UI | http://localhost:8089/swagger-ui.html |
+| Elasticsearch | http://localhost:9200 (kimlik doğrulamalı) |
 | RabbitMQ yönetim | http://localhost:15672 |
 
 ## Kimlik doğrulama ve yetki
@@ -92,6 +101,22 @@ worker'a gider (retry, DLQ, mock e-posta). Mimari: [ADR-014](docs/adr/014-notifi
 - `GET/POST /api/v1/notifications` (görevler; `POST` elle e-posta görevi kuyruğa alır), `GET /api/v1/notifications/{id}`, `POST /api/v1/notifications/{id}/retry`
 - `GET/POST /api/v1/notifications/subscriptions`, `DELETE /api/v1/notifications/subscriptions/{id}`, `GET /api/v1/notifications/templates`
 - `GET /api/v1/notifications/inbox`, `POST /api/v1/notifications/inbox/{id}/read` (kullanıcının kendi uygulama içi bildirimleri)
+
+## Arama ve raporlar
+Arama indeksleri ve rapor tabloları **türetilmiş veridir**: yalnızca Kafka olaylarından beslenir ve silinirse olaylardan yeniden kurulur
+([ADR-015](docs/adr/015-search-projection-and-rebuild.md), [ADR-016](docs/adr/016-reporting-read-model.md)). İşletim:
+[`docs/runbooks/search-and-reporting.md`](docs/runbooks/search-and-reporting.md). Veri nihayetinde tutarlıdır (olay → indeks gecikmesi saniyeler; dashboard `dataAsOf` gösterir).
+```bash
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8080/api/v1/search/products?q=lapt'          # ad önekli/yazım hatası toleranslı, SKU, barkod
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8080/api/v1/search/orders?status=DELIVERED&from=2026-12-01T00:00:00Z'
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/reports/dashboard
+```
+- `GET /api/v1/search/products` (`q`, `categoryId`, `active`, `unit`), `/search/orders` (`q`, `status`, `storeId`, `warehouseId`, `productId`, `from`, `to`), `/search/shipments` (`q`, `status`, `storeId`, `warehouseId`, `orderId`, `from`, `to`)
+  — `search:read`; mağaza operatörü yalnızca kendi mağazasının sipariş/sevkiyatını bulur
+- `POST/GET /api/v1/search/admin/rebuild` (indeksleri Kafka'dan yeniden oluştur; kesintisiz, alias atomik taşınır), `GET /api/v1/search/admin/indices` — yalnızca `ADMIN`
+- `GET /api/v1/reports/dashboard`, `/reports/orders/status`, `/reports/orders/daily?from&to`, `/reports/stock/warehouses`, `/reports/shipments/performance?from&to` — `report:read`
+  (ADMIN, LOGISTICS_MANAGER, REPORT_VIEWER)
+- `POST/GET /api/v1/reports/admin/rebuild` — yalnızca `ADMIN` (read model yerinde yeniden kurulur; süresince dashboard `rebuilding: true`)
 
 ## API (Gateway üzerinden)
 - `GET/POST /api/v1/products`, `GET/PUT/DELETE /api/v1/products/{id}` (DELETE = pasifleştirme)
@@ -151,13 +176,15 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 4 — Order & Saga | ✅ |
 | 5 — Shipment | ✅ |
 | 6 — Identity & Notifications | ✅ |
-| 7 — Search & Reporting | ⏳ |
-| 8 — Angular Dashboard | ⏳ |
+| 7 — Search & Reporting | ✅ |
+| 8 — Angular Dashboard | ⏳ sıradaki |
 | 9 — Production Readiness | ⏳ |
 
 ## Bilinen kısıtlar
 - Access token anında iptal edilemez (en çok 15 dk); tek imza anahtarı (JWKS/`kid` yok, anahtar döndürmek herkesi çıkarır); MFA, self-servis kayıt ve parola sıfırlama e-postası yok.
 - `public-docs: true` (Swagger kimliksiz) yalnızca yerel geliştirme içindir; üretimde kapatılmalıdır. Gateway hız sınırlayıcısı Redis düşerse açık kalır.
+- Arama/rapor nihayetinde tutarlıdır; olaylar Kafka'da **sınırsız saklanır** (yeniden oluşturma için; yerel geliştirme), derin sayfalama yok (10 000 pencere), `PREPARING` durumu olay üretmediğinden görünmez.
+  Raporlama yeniden oluşturması yerindedir (süresince dashboard kısmi). Rebuild durumu bellektedir (tek örnek).
 - Bildirimler at-least-once'tır (nadir kopya e-posta mümkün); e-posta adaptörü mock'tur (gerçek gönderim yok); DLQ mesajları otomatik tüketilmez.
 - Redis Inventory okuma cache'i ve gateway hız sınırı için kullanılır.
 - Inventory, ürün/depo kimliklerini henüz doğrulamada kullanmaz; referans tablolarını event'lerden besler (bkz. mimari özet).

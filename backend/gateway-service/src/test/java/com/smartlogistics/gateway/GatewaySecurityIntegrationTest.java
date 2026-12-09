@@ -43,7 +43,8 @@ class GatewaySecurityIntegrationTest {
 
     private static final List<String> PROTECTED = List.of("/api/v1/products", "/api/v1/warehouses", "/api/v1/inventory",
             "/api/v1/orders", "/api/v1/stores", "/api/v1/shipments", "/api/v1/users", "/api/v1/roles",
-            "/api/v1/notifications", "/api/v1/auth/me", "/api/v1/does-not-exist");
+            "/api/v1/notifications", "/api/v1/search/products", "/api/v1/search/admin/indices", "/api/v1/reports/dashboard",
+            "/api/v1/auth/me", "/api/v1/does-not-exist");
 
     @Test
     void everyApiPathRequiresAuthenticationAndNeverReachesTheBackendWithoutOne() {

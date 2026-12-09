@@ -12,8 +12,14 @@ public final class ShipmentEvents {
     private ShipmentEvents() {
     }
 
-    /** Siparis icin sevkiyat planlandi. Order saga'si FULFILLMENT adimina gecer. */
-    public record ShipmentCreated(UUID shipmentId, String shipmentNumber, UUID orderId, UUID warehouseId) {
+    /**
+     * Siparis icin sevkiyat planlandi. Order saga'si FULFILLMENT adimina gecer.
+     *
+     * <p>Surum notu: orderNumber ve storeId v1'e SONRADAN eklenen opsiyonel alanlardir (Search/Reporting projection'lari
+     * ve magaza bazli erisim icin). Eski mesajlarda null gelir.
+     */
+    public record ShipmentCreated(UUID shipmentId, String shipmentNumber, UUID orderId, UUID warehouseId,
+                                  String orderNumber, UUID storeId) {
     }
 
     /** Sevkiyat is kurali nedeniyle olusturulamadi (teknik hata degil; saga sonucudur). Order compensation baslatir. */

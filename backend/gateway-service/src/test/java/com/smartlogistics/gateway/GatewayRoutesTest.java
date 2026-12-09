@@ -26,7 +26,7 @@ class GatewayRoutesTest {
         List<Route> routes = routeLocator.getRoutes().collectList().block();
 
         assertThat(routes).extracting(Route::getId).containsExactlyInAnyOrder("product-service", "warehouse-service", "inventory-service",
-                "order-service", "shipment-service", "identity-service", "identity-auth-public", "notification-service");
+                "order-service", "shipment-service", "identity-service", "identity-auth-public", "notification-service", "search-service", "reporting-service");
         assertThat(routes).filteredOn(r -> r.getId().equals("product-service"))
                 .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8081"));
         assertThat(routes).filteredOn(r -> r.getId().equals("warehouse-service"))
@@ -39,6 +39,10 @@ class GatewayRoutesTest {
                 .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8085"));
         assertThat(routes).filteredOn(r -> r.getId().equals("identity-service"))
                 .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8086"));
+        assertThat(routes).filteredOn(r -> r.getId().equals("search-service"))
+                .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8088"));
+        assertThat(routes).filteredOn(r -> r.getId().equals("reporting-service"))
+                .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8089"));
         assertThat(routes).filteredOn(r -> r.getId().equals("notification-service"))
                 .singleElement().satisfies(r -> assertThat(r.getUri().toString()).isEqualTo("http://localhost:8087"));
     }

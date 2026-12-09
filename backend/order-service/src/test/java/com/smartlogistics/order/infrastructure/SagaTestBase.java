@@ -110,7 +110,7 @@ abstract class SagaTestBase extends AbstractIntegrationTest {
 
     protected void shipmentCreated(UUID orderId, UUID shipmentId) {
         shipmentEvent(shipmentId.toString(), EventTypes.SHIPMENT_CREATED, shipmentId.toString(),
-                new ShipmentEvents.ShipmentCreated(shipmentId, "SHP-TEST", orderId, warehouseId));
+                new ShipmentEvents.ShipmentCreated(shipmentId, "SHP-TEST", orderId, warehouseId, "ORD-TEST", null));
     }
 
     protected void shipmentCreationFailed(UUID orderId) {

@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: reporting-service
+  datasource:
+    url: ${REPORTING_DB_URL:jdbc:postgresql://localhost:5432/reporting_db}
+    username: ${REPORTING_DB_USER:reporting_user}
+    password: ${REPORTING_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      # Bu servis event YAYINLAMAZ; yalnizca hatali mesajlari .DLT'ye yazmak icin kullanilir.
+      acks: all
+      properties:
+        max.block.ms: 5000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: reporting-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+messaging:
+  outbox:
+    relay:
+      enabled: false   # Kafka'ya event yayinlanmaz
+
+reporting:
+  rebuild:
+    idle-timeout: 30s  # replay sirasinda bu sure boyunca hic kayit gelmezse (ve hedef offset'e ulasilmadiysa) hata
+
+smartlogistics:
+  security:
+    jwt:
+      public-key-location: ${SECURITY_JWT_PUBLIC_KEY_LOCATION:file:./secrets/jwt/public.pem}
+    public-docs: true
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
+server:
+  port: ${SERVER_PORT:8089}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

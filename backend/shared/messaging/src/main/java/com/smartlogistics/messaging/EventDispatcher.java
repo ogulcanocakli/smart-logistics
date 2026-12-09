@@ -19,9 +19,9 @@ public class EventDispatcher {
     private static final Logger log = LoggerFactory.getLogger(EventDispatcher.class);
 
     private final EventSerializer serializer;
-    private final InboxProcessor inbox;
+    private final EventProcessing inbox;
 
-    public EventDispatcher(EventSerializer serializer, InboxProcessor inbox) {
+    public EventDispatcher(EventSerializer serializer, EventProcessing inbox) {
         this.serializer = serializer;
         this.inbox = inbox;
     }

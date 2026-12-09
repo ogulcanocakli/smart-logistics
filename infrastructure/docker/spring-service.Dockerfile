@@ -17,6 +17,8 @@ COPY order-service/pom.xml order-service/pom.xml
 COPY shipment-service/pom.xml shipment-service/pom.xml
 COPY identity-service/pom.xml identity-service/pom.xml
 COPY notification-service/pom.xml notification-service/pom.xml
+COPY search-service/pom.xml search-service/pom.xml
+COPY reporting-service/pom.xml reporting-service/pom.xml
 COPY shared/event-contracts/pom.xml shared/event-contracts/pom.xml
 COPY shared/observability/pom.xml shared/observability/pom.xml
 COPY shared/messaging/pom.xml shared/messaging/pom.xml

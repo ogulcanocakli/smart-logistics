@@ -202,6 +202,12 @@ class UserManagementIntegrationTest extends AbstractIntegrationTest {
         assertThat(store).contains(Permissions.ORDER_CREATE, Permissions.ORDER_CANCEL, Permissions.SHIPMENT_DELIVER)
                 .doesNotContain(Permissions.PRODUCT_WRITE, Permissions.WAREHOUSE_WRITE, Permissions.STORE_WRITE,
                         Permissions.SHIPMENT_DISPATCH, Permissions.ORDER_PREPARE);
+        // arama: herkes okur (magaza operatoru icin sonuclar kendi magazasina daralir); indeks yeniden olusturma yalnizca ADMIN
+        assertThat(List.of(manager, warehouse, store, viewer)).allSatisfy(p -> assertThat(p).contains(Permissions.SEARCH_READ)
+                .doesNotContain(Permissions.SEARCH_ADMIN, Permissions.REPORT_ADMIN));
+        // raporlar: magaza ve depo operatorleri toplu raporlari gormez
+        assertThat(List.of(warehouse, store)).allSatisfy(p -> assertThat(p).doesNotContain(Permissions.REPORT_READ));
+        assertThat(List.of(manager, viewer)).allSatisfy(p -> assertThat(p).contains(Permissions.REPORT_READ));
         // rapor goruntuleyici: yalnizca okuma
         assertThat(viewer).allSatisfy(p -> assertThat(p).matches(".*:(read|inbox)"));
     }

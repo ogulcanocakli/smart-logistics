@@ -1,1 +1,2 @@
 com.smartlogistics.messaging.MessagingAutoConfiguration
+com.smartlogistics.messaging.MessagingJdbcAutoConfiguration

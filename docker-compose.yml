@@ -107,6 +107,10 @@ services:
           # Dead-letter topic: tuketici hata politikasi basarisiz mesajlari <topic>.DLT'ye yazar.
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$$t.DLT" --partitions 1 --replication-factor 1
+          # Search/Reporting projection'lari bu topic'leri bastan tekrar oynatarak yeniden olusturulabilir (ADR-015):
+          # olaylar suresiz saklanir (yerel gelistirme; uretimde compacted snapshot topic veya kaynak servis export'u).
+          /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 --alter --entity-type topics \
+            --entity-name "$$t" --add-config retention.ms=-1
         done
     networks: [smartlogistics]
 
@@ -127,6 +131,57 @@ services:
       timeout: 10s
       retries: 20
       start_period: 20s
+    networks: [smartlogistics]
+
+  elasticsearch:
+    # Arama indeksleri (Search Service). Ana veri kaynagi DEGILDIR: silinip Kafka olaylarindan yeniden olusturulabilir.
+    # Guvenlik acik (parola .env'de); servisler elastic super-user'i degil, kisitli bir kullaniciyi kullanir (es-init).
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.2.0
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"   # yalnizca compose agi icinde ve 127.0.0.1'e bagli; uretimde TLS acilmali
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      action.auto_create_index: "false"            # yazma hedefi eksik alias ise dinamik indeks OLUSMASIN (mapping kaymasi)
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u \"elastic:$$ELASTIC_PASSWORD\" 'localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' | grep -qE '\"status\":\"(yellow|green)\"'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 40s
+    networks: [smartlogistics]
+
+  elasticsearch-init:
+    # Search Service icin kisitli rol + kullanici olusturur (idempotent PUT). Yalnizca products*/orders*/shipments* indeksleri.
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.2.0
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
+      SEARCH_ES_PASSWORD: ${SEARCH_ES_PASSWORD:?set SEARCH_ES_PASSWORD in .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        curl -sf -u "elastic:$$ELASTIC_PASSWORD" -X PUT -H 'Content-Type: application/json' \
+          http://elasticsearch:9200/_security/role/sl_search -d '{
+            "cluster": ["monitor"],
+            "indices": [{"names": ["products*","orders*","shipments*"],
+                         "privileges": ["create_index","delete_index","manage","read","write","view_index_metadata"]}]
+          }'
+        printf '{"password":"%s","roles":["sl_search"],"full_name":"Search Service"}' "$$SEARCH_ES_PASSWORD" > /tmp/user.json
+        curl -sf -u "elastic:$$ELASTIC_PASSWORD" -X PUT -H 'Content-Type: application/json' \
+          http://elasticsearch:9200/_security/user/search_user -d @/tmp/user.json
+        echo "Provisioned role sl_search / user search_user"
     networks: [smartlogistics]
 
   mongodb:
@@ -387,6 +442,72 @@ services:
       retries: 20
       start_period: 40s
 
+  search-service:
+    <<: *spring-service
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/spring-service.Dockerfile
+      args:
+        SERVICE: search-service
+    image: smartlogistics/search-service:dev
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+      elasticsearch-init:
+        condition: service_completed_successfully
+    environment:
+      SERVER_PORT: 8088
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ELASTICSEARCH_URI: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: search_user
+      ELASTICSEARCH_PASSWORD: ${SEARCH_ES_PASSWORD}
+      SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
+    secrets: [jwt_public_key]
+    ports:
+      - "127.0.0.1:8088:8088"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8088/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+  reporting-service:
+    <<: *spring-service
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/spring-service.Dockerfile
+      args:
+        SERVICE: reporting-service
+    image: smartlogistics/reporting-service:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      SERVER_PORT: 8089
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REPORTING_DB_URL: jdbc:postgresql://postgres:5432/reporting_db
+      REPORTING_DB_USER: reporting_user
+      REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD}
+      SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
+    secrets: [jwt_public_key]
+    ports:
+      - "127.0.0.1:8089:8089"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8089/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
   gateway-service:
     <<: *spring-service
     build:
@@ -410,10 +531,16 @@ services:
         condition: service_healthy
       notification-service:
         condition: service_healthy
+      search-service:
+        condition: service_healthy
+      reporting-service:
+        condition: service_healthy
       redis:
         condition: service_healthy
     environment:
       SERVER_PORT: 8080
+      SEARCH_SERVICE_URL: http://search-service:8088
+      REPORTING_SERVICE_URL: http://reporting-service:8089
       IDENTITY_SERVICE_URL: http://identity-service:8086
       NOTIFICATION_SERVICE_URL: http://notification-service:8087
       REDIS_HOST: redis
@@ -452,3 +579,4 @@ volumes:
   kafka-data:
   rabbitmq-data:
   mongo-data:
+  elasticsearch-data:

@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: search-service
+  jackson:
+    default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      # Bu servis event YAYINLAMAZ; yalnizca hatali mesajlari .DLT'ye yazmak icin kullanilir.
+      acks: all
+      properties:
+        max.block.ms: 5000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 15000
+    consumer:
+      group-id: search-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+search:
+  elasticsearch:
+    uri: ${ELASTICSEARCH_URI:http://localhost:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+    connect-timeout: 2s
+    read-timeout: 10s
+  index:
+    shards: 1
+    replicas: 0          # tek dugumlu yerel kume; uretimde >= 1
+  rebuild:
+    batch-size: 500
+    idle-timeout: 30s    # replay sirasinda bu sure boyunca hic kayit gelmezse (ve hedef offset'e ulasilmadiysa) hata
+
+smartlogistics:
+  security:
+    jwt:
+      public-key-location: ${SECURITY_JWT_PUBLIC_KEY_LOCATION:file:./secrets/jwt/public.pem}
+    public-docs: true
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-}]"
+
+server:
+  port: ${SERVER_PORT:8088}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
