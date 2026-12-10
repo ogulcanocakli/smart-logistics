@@ -7,7 +7,7 @@
 # ~70MB); (3) alpine tabani, root olmayan SAYISAL kullanici (Kubernetes runAsNonRoot icin gerekli); (4) sabit surumlu tabanlar.
 
 # ---------- build ----------
-FROM eclipse-temurin:21.0.13.1_2-jdk-alpine-3.24 AS build
+FROM eclipse-temurin:24-jdk-alpine-3.22 AS build
 ARG SERVICE
 WORKDIR /workspace
 
