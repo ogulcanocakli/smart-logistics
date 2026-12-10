@@ -1,0 +1,226 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Uretim benzeri: 2+ kopya, HPA, PDB, topoloji yayilimi, TLS'li Ingress, kalici izleme depolamasi.
+# Altyapi (PostgreSQL, Kafka, RabbitMQ, Redis, MongoDB, Elasticsearch) BU OVERLAY'DE YOKTUR: yonetilen servis ya da operator
+# kullanin ve ConfigMap/Secret'taki adresleri guncelleyin (README.md). Sirlar repoda degildir (README.md "Sirlar").
+#   scripts/k8s-render.sh production | kubectl apply -f -
+namespace: smartlogistics
+resources:
+  - ../../base
+  - ../../monitoring
+  - ha.yaml
+  - ingress.yaml
+  - monitoring-storage.yaml
+# Kendi registry'nizi ve surumunuzu yazin (CI imaji bu adrese iter). 'latest' kullanmayin.
+images:
+  - name: smartlogistics/gateway-service
+    newName: registry.example.com/smartlogistics/gateway-service
+    newTag: "0.1.0"
+  - name: smartlogistics/product-service
+    newName: registry.example.com/smartlogistics/product-service
+    newTag: "0.1.0"
+  - name: smartlogistics/warehouse-service
+    newName: registry.example.com/smartlogistics/warehouse-service
+    newTag: "0.1.0"
+  - name: smartlogistics/inventory-service
+    newName: registry.example.com/smartlogistics/inventory-service
+    newTag: "0.1.0"
+  - name: smartlogistics/order-service
+    newName: registry.example.com/smartlogistics/order-service
+    newTag: "0.1.0"
+  - name: smartlogistics/shipment-service
+    newName: registry.example.com/smartlogistics/shipment-service
+    newTag: "0.1.0"
+  - name: smartlogistics/identity-service
+    newName: registry.example.com/smartlogistics/identity-service
+    newTag: "0.1.0"
+  - name: smartlogistics/notification-service
+    newName: registry.example.com/smartlogistics/notification-service
+    newTag: "0.1.0"
+  - name: smartlogistics/search-service
+    newName: registry.example.com/smartlogistics/search-service
+    newTag: "0.1.0"
+  - name: smartlogistics/reporting-service
+    newName: registry.example.com/smartlogistics/reporting-service
+    newTag: "0.1.0"
+  - name: smartlogistics/admin-dashboard
+    newName: registry.example.com/smartlogistics/admin-dashboard
+    newTag: "0.1.0"
+configMapGenerator:
+  - name: smartlogistics-config
+    behavior: merge
+    literals:
+      - DEPLOY_ENVIRONMENT=production
+      # Uretimde izlerin yalnizca bir kismi saklanir (maliyet); hatali izler icin tail-sampling Collector eklenebilir (ADR-018)
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=0.1
+patches:
+  - target: {kind: Deployment, name: gateway-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: gateway-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: product-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: product-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: warehouse-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: warehouse-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: inventory-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: inventory-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: order-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: order-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: shipment-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: shipment-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: identity-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: identity-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: notification-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: notification-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: search-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: search-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: reporting-service}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: reporting-service
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: admin-dashboard}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/topologySpreadConstraints
+        value:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: admin-dashboard
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: {kind: Deployment, name: prometheus}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/volumes/2
+        value:
+          name: data
+          persistentVolumeClaim:
+            claimName: prometheus-data
+  - target: {kind: Deployment, name: grafana}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/volumes/3
+        value:
+          name: data
+          persistentVolumeClaim:
+            claimName: grafana-data

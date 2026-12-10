@@ -1,0 +1,6 @@
+GET /api/v1/warehouses -> warehouse:read
+GET /api/v1/warehouses/{id} -> warehouse:read
+GET /api/v1/warehouses/{id}/locations -> warehouse:read
+POST /api/v1/warehouses -> warehouse:write
+POST /api/v1/warehouses/{id}/locations -> warehouse:write
+PUT /api/v1/warehouses/{id} -> warehouse:write

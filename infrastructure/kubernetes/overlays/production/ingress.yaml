@@ -1,0 +1,31 @@
+# Disariya yalnizca panel (admin-dashboard) acilir; panel /api'yi ayni origin uzerinden gateway'e vekiller (ADR-017).
+# Gateway ve diger servisler Ingress'te YOKTUR. TLS burada sonlandirilir (HSTS ile).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartlogistics
+  annotations:
+    # cert-manager ile otomatik sertifika (ClusterIssuer adini kendinize gore ayarlayin)
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "Strict-Transport-Security: max-age=31536000; includeSubDomains";
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [smartlogistics.example.com]
+      secretName: smartlogistics-tls
+  rules:
+    - host: smartlogistics.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: admin-dashboard
+                port:
+                  number: 8080

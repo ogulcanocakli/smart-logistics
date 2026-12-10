@@ -43,6 +43,10 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
         <springdoc.version>3.2.1</springdoc.version>
+        <!-- Kafka istemcisinin gecisli sikistirma kutuphaneleri: Trivy HIGH bulgulari (CVE-2026-106451, -108106, -93451) icin
+             duzeltilmis surumlere sabitlendi (M9 guvenlik incelemesi). Boot yonetimi bunlari kapsamiyor. -->
+        <lz4-java.version>1.11.4</lz4-java.version>
+        <snappy-java.version>1.1.10.9</snappy-java.version>
     </properties>
 
     <dependencyManagement>
@@ -78,6 +82,16 @@
                 <groupId>com.smartlogistics</groupId>
                 <artifactId>security-test</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>${lz4-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>${snappy-java.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>

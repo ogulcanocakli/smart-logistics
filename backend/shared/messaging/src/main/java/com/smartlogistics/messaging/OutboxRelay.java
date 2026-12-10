@@ -37,9 +37,17 @@ public class OutboxRelay {
     private final TransactionTemplate tx;
     private final MessagingProperties.Outbox config;
     private final Clock clock;
+    private final MessagingMetrics metrics;
 
     public OutboxRelay(OutboxRepository repository, KafkaTemplate<String, String> kafka,
                        PlatformTransactionManager txManager, MessagingProperties properties, Clock clock) {
+        this(repository, kafka, txManager, properties, clock, MessagingMetrics.NOOP);
+    }
+
+    public OutboxRelay(OutboxRepository repository, KafkaTemplate<String, String> kafka,
+                       PlatformTransactionManager txManager, MessagingProperties properties, Clock clock,
+                       MessagingMetrics metrics) {
+        this.metrics = metrics;
         this.repository = repository;
         this.kafka = kafka;
         this.tx = new TransactionTemplate(txManager);
@@ -85,6 +93,7 @@ public class OutboxRelay {
                 try {
                     entry.getValue().get(config.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
                     repository.markPublished(row.id(), clock.instant());
+                    metrics.outboxPublished();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return rows.size();
@@ -113,6 +122,10 @@ public class OutboxRelay {
             if (row.correlationId() != null) {
                 header(record, "correlationId", row.correlationId());
             }
+            if (TraceContexts.isValid(row.traceContext())) {
+                // Olay yazilirken gecerli olan iz: tuketici ayni trace'in devamina baglanir (ADR-018).
+                header(record, TraceContexts.HEADER, row.traceContext());
+            }
             return kafka.send(record);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
@@ -124,6 +137,7 @@ public class OutboxRelay {
     }
 
     private void recordFailure(OutboxRow row, Throwable error) {
+        metrics.outboxFailed();
         int attempts = row.attemptCount() + 1;
         Instant next = clock.instant().plus(backoff(attempts));
         repository.markFailed(row.id(), attempts, next, error.toString());

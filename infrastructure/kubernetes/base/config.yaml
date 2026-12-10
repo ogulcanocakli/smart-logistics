@@ -1,0 +1,18 @@
+# Tum uygulama servislerinin paylastigi gizli OLMAYAN ayarlar. Sirlar burada degil, Secret'lardadir (README).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smartlogistics-config
+data:
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # Gozlemlenebilirlik (ADR-018): ayri yonetim portu, OTLP trace, JSON log
+  MANAGEMENT_SERVER_PORT: "9090"
+  MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: "true"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+  DEPLOY_ENVIRONMENT: dev
+  # Uretim guvenligi: Swagger UI / OpenAPI kimliksiz erisimi ve springdoc kapali (yerelde acik; docker-compose)
+  SMARTLOGISTICS_SECURITY_PUBLIC_DOCS: "false"
+  SPRINGDOC_API_DOCS_ENABLED: "false"
+  SPRINGDOC_SWAGGER_UI_ENABLED: "false"

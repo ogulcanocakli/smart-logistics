@@ -1,0 +1,9 @@
+{
+  "productId" : "cfe72f93-8f57-3f93-8d77-049c4d4e765d",
+  "sku" : "sample-sku",
+  "barcode" : "sample-barcode",
+  "name" : "sample-name",
+  "categoryId" : "88be62cc-bc28-31ce-9008-4c1356d22820",
+  "unit" : "sample-unit",
+  "active" : true
+}

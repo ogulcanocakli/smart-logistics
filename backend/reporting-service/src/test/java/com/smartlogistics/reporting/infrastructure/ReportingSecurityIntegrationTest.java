@@ -1,5 +1,7 @@
 package com.smartlogistics.reporting.infrastructure;
 
+import org.springframework.context.ApplicationContext;
+import com.smartlogistics.security.testing.RestContract;
 import com.smartlogistics.reporting.AbstractIntegrationTest;
 import com.smartlogistics.security.Permissions;
 import com.smartlogistics.security.testing.PermissionMatrix.Endpoint;
@@ -19,6 +21,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportingSecurityIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired MockMvc mvc;
+    @Autowired ApplicationContext context;
+
+    @Test
+    void restAndPermissionContractIsStable() throws Exception {
+        RestContract.verify(context);
+    }
 
     @Test
     void everyEndpointEnforcesItsPermission() throws Exception {

@@ -1,5 +1,7 @@
 package com.smartlogistics.notification.infrastructure;
 
+import org.springframework.context.ApplicationContext;
+import com.smartlogistics.security.testing.RestContract;
 import com.smartlogistics.security.Permissions;
 import com.smartlogistics.security.testing.PermissionMatrix.Endpoint;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,12 @@ import static com.smartlogistics.security.testing.PermissionMatrix.verify;
 class NotificationSecurityIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired MockMvc mvc;
+    @Autowired ApplicationContext context;
+
+    @Test
+    void restAndPermissionContractIsStable() throws Exception {
+        RestContract.verify(context);
+    }
 
     @Test
     void everyEndpointEnforcesItsPermission() throws Exception {

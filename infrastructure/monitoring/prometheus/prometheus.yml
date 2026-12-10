@@ -1,0 +1,44 @@
+# Prometheus (ADR-018). Yalnizca ic agdan (smartlogistics) erisilen yonetim portlarini (9090) ceker.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: spring-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - gateway-service:9090
+          - product-service:9090
+          - warehouse-service:9090
+          - inventory-service:9090
+          - order-service:9090
+          - shipment-service:9090
+          - identity-service:9090
+          - notification-service:9090
+          - search-service:9090
+          - reporting-service:9090
+    relabel_configs:
+      # instance etiketi "order-service:9090" yerine servis adi olsun (paneller ve uyarilar okunur kalir)
+      - source_labels: [__address__]
+        regex: "([a-z-]+):\\d+"
+        target_label: service
+        replacement: "$1"
+
+  # RabbitMQ yerlesik Prometheus eklentisi: genel metrikler + kuyruk bazinda derinlik/tuketici sayisi
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_consumer_count]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

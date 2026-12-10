@@ -1,0 +1,41 @@
+# Kubernetes icin Prometheus yapilandirmasi: podlar kubernetes_sd ile bulunur (yonetim portu Service'te yayinlanmaz).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/alerts.yml
+
+scrape_configs:
+  - job_name: spring-services
+    metrics_path: /actuator/prometheus
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [smartlogistics]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_smartlogistics_io_tier]
+        regex: app
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: management
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: service
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # RabbitMQ yerlesik Prometheus eklentisi (kume ici RabbitMQ; dis ise hedefi degistirin)
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_consumer_count]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

@@ -1,5 +1,7 @@
 package com.smartlogistics.order.infrastructure;
 
+import org.springframework.context.ApplicationContext;
+import com.smartlogistics.security.testing.RestContract;
 import com.jayway.jsonpath.JsonPath;
 import com.smartlogistics.security.Permissions;
 import com.smartlogistics.security.testing.PermissionMatrix.Endpoint;
@@ -29,6 +31,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderSecurityIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired MockMvc mvc;
+    @Autowired ApplicationContext context;
+
+    @Test
+    void restAndPermissionContractIsStable() throws Exception {
+        RestContract.verify(context);
+    }
     @Autowired JdbcClient jdbc;
 
     private final UUID warehouseId = UUID.randomUUID();

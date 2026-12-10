@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Yerel kume (kind/minikube/Docker Desktop): uygulama + izleme + TEK KOPYA altyapi.
+#   scripts/k8s-render.sh dev | kubectl apply -f -
+namespace: smartlogistics
+resources:
+  - ../../base
+  - ../../monitoring
+  - infra/infra.yaml
+configMapGenerator:
+  # Yalnizca bos veri dizininde ilk acilista calisir (compose ile ayni betikler: tek dogruluk kaynagi)
+  - name: postgres-init
+    files:
+      - ../../../postgres/init/01-create-databases.sh
+  - name: mongo-init
+    files:
+      - ../../../mongo/init/01-create-users.sh
+patches:
+  # Yerel kumede daha kucuk kaynak istekleri (10 JVM + altyapi tek makinede)
+  - target:
+      kind: Deployment
+      labelSelector: smartlogistics.io/tier=app,app.kubernetes.io/name!=admin-dashboard
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 384Mi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 768Mi

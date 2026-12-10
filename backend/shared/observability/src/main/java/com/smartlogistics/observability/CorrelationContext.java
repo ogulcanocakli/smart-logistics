@@ -14,6 +14,8 @@ public final class CorrelationContext {
     public static final String HEADER = "X-Correlation-Id";
     public static final String MDC_CORRELATION_ID = "correlationId";
     public static final String MDC_CAUSATION_ID = "causationId";
+    /** Islenmekte olan event'in id'si (log alani {@code eventId}); causationId ile aynidir, yalnizca tuketici baglaminda dolar. */
+    public static final String MDC_EVENT_ID = "eventId";
 
     /** Log injection'i onlemek icin yalnizca guvenli formattaki degerler kabul edilir. */
     private static final Pattern SAFE = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
@@ -48,11 +50,15 @@ public final class CorrelationContext {
     public static Scope open(String correlationId, String causationId) {
         String previousCorrelation = MDC.get(MDC_CORRELATION_ID);
         String previousCausation = MDC.get(MDC_CAUSATION_ID);
+        String previousEvent = MDC.get(MDC_EVENT_ID);
+        String causation = isValid(causationId) ? causationId : null;
         set(MDC_CORRELATION_ID, isValid(correlationId) ? correlationId : null);
-        set(MDC_CAUSATION_ID, isValid(causationId) ? causationId : null);
+        set(MDC_CAUSATION_ID, causation);
+        set(MDC_EVENT_ID, causation);
         return () -> {
             set(MDC_CORRELATION_ID, previousCorrelation);
             set(MDC_CAUSATION_ID, previousCausation);
+            set(MDC_EVENT_ID, previousEvent);
         };
     }
 

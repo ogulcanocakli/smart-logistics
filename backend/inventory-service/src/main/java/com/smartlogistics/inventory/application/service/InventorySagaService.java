@@ -7,6 +7,8 @@ import com.smartlogistics.inventory.application.command.ReserveStockCommand;
 import com.smartlogistics.inventory.application.port.InventoryEventPublisher;
 import com.smartlogistics.inventory.domain.exception.InsufficientStockException;
 import com.smartlogistics.inventory.domain.repository.ReferenceDataRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -28,9 +30,17 @@ public class InventorySagaService {
     private final ReservationService reservations;
     private final ReferenceDataRepository refs;
     private final InventoryEventPublisher events;
+    private final MeterRegistry meters;
 
     public InventorySagaService(ReservationService reservations, ReferenceDataRepository refs,
                                 InventoryEventPublisher events) {
+        this(reservations, refs, events, new SimpleMeterRegistry());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public InventorySagaService(ReservationService reservations, ReferenceDataRepository refs,
+                                InventoryEventPublisher events, MeterRegistry meters) {
+        this.meters = meters;
         this.reservations = reservations;
         this.refs = refs;
         this.events = events;
@@ -44,11 +54,13 @@ public class InventorySagaService {
         // Referans modeli yalnizca BILINEN kayitlar icin karar verir; bilinmeyen (henuz gelmemis) kayit engel degildir.
         String warehouseStatus = refs.warehouseStatus(order.warehouseId());
         if (warehouseStatus != null && !"ACTIVE".equals(warehouseStatus)) {
+            meters.counter("inventory.reservations", "outcome", "rejected").increment();
             fail(orderId, order.warehouseId(), ReservationFailureReasons.WAREHOUSE_NOT_OPERATIONAL, null, null);
             return;
         }
         for (OrderEvents.OrderItem item : order.items()) {
             if (Boolean.FALSE.equals(refs.productActive(item.productId()))) {
+                meters.counter("inventory.reservations", "outcome", "rejected").increment();
                 fail(orderId, order.warehouseId(), ReservationFailureReasons.PRODUCT_INACTIVE, item.productId(), null);
                 return;
             }
@@ -56,6 +68,9 @@ public class InventorySagaService {
 
         ReserveOutcome outcome = reservations.tryReserve(new ReserveStockCommand(orderId, order.warehouseId(),
                 order.items().stream().map(i -> new ReserveStockCommand.Line(i.productId(), i.quantity())).toList()));
+        // Rezervasyon sonuclari (stok rezervasyon basarisizlik orani: insufficient_stock + invalid / toplam)
+        meters.counter("inventory.reservations", "outcome", outcome.type().name().toLowerCase(java.util.Locale.ROOT))
+                .increment();
         switch (outcome.type()) {
             case RESERVED -> log.info("Order {} reserved ({} lines)", orderId, outcome.reservations().size());
             case ALREADY_RESERVED -> {

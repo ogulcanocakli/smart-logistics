@@ -3,6 +3,7 @@ package com.smartlogistics.messaging;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -28,6 +29,13 @@ public class MessagingAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(MessagingAutoConfiguration.class);
 
+    /** Mesajlasma metrikleri; MeterRegistry yoksa (metrik kapali) hicbir sey kaydetmez. */
+    @Bean
+    public MessagingMetrics messagingMetrics(ObjectProvider<MeterRegistry> registry) {
+        MeterRegistry r = registry.getIfAvailable();
+        return r == null ? MessagingMetrics.NOOP : new MessagingMetrics(r);
+    }
+
     @Bean
     public EventSerializer eventSerializer() {
         return new EventSerializer();
@@ -50,7 +58,7 @@ public class MessagingAutoConfiguration {
      */
     @Bean
     public CommonErrorHandler messagingErrorHandler(KafkaTemplate<String, String> kafka,
-                                                    MessagingProperties properties) {
+                                                    MessagingProperties properties, MessagingMetrics metrics) {
         MessagingProperties.Consumer cfg = properties.consumer();
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafka,
                 (record, ex) -> new TopicPartition(record.topic() + cfg.dltSuffix(), -1));
@@ -62,6 +70,7 @@ public class MessagingAutoConfiguration {
         DefaultErrorHandler handler = new DefaultErrorHandler((record, ex) -> {
             log.error("Dead-lettering record topic={} partition={} offset={} key={}: {}", record.topic(),
                     record.partition(), record.offset(), record.key(), ex.toString());
+            metrics.deadLettered(record.topic());
             recoverer.accept(record, ex);
         }, backOff);
         handler.addNotRetryableExceptions(NonRetryableEventException.class);

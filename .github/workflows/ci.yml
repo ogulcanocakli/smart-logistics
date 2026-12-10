@@ -1,0 +1,156 @@
+# Surekli entegrasyon (ADR-019). Tum action'lar tam commit SHA'sina sabitlenmistir (surum yorumda; Dependabot gunceller).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, unit + integration tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Testcontainers (PostgreSQL, Kafka, RabbitMQ, Redis, MongoDB, Elasticsearch) ubuntu-latest'te Docker ile calisir.
+      - name: Verify (compile, tests, packaging)
+        working-directory: backend
+        run: ./mvnw -B -ntp verify
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-reports
+          path: backend/**/target/surefire-reports/
+          retention-days: 7
+
+  frontend:
+    name: Frontend (unit tests, production build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend/admin-dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/admin-dashboard/package-lock.json
+      - run: npm ci
+      - run: npm test -- --watch=false
+      - name: Production build (budgets enforced)
+        run: npx ng build
+      - name: npm audit (production dependencies, high+)
+        run: npm audit --omit=dev --audit-level=high
+
+  config:
+    name: Config validation (compose, Prometheus, shell scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: docker compose config
+        run: |
+          ./scripts/ci-env.sh
+          mkdir -p secrets/jwt && ./scripts/generate-jwt-keys.sh
+          docker compose config -q
+      - name: Prometheus config and alert rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/infrastructure/monitoring/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
+      - name: Kubernetes manifests (kustomize build + strict schema validation)
+        run: |
+          for o in dev production; do ./scripts/k8s-render.sh "$o" > "/tmp/$o.yaml"; done
+          docker run --rm -v /tmp:/m ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.33.0 /m/dev.yaml /m/production.yaml
+      - name: Grafana dashboards are valid JSON
+        run: for f in infrastructure/monitoring/grafana/dashboards/*.json; do python3 -m json.tool "$f" > /dev/null; done
+      - name: ShellCheck
+        # SC2337: 'grep -q' + pipefail yarisi; kisa ciktilarda zararsiz, betikte bilincli kullaniliyor (bkz. smoke-test.sh)
+        run: shellcheck -S warning -e SC2337 scripts/*.sh
+
+  images:
+    name: Image (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway-service, product-service, warehouse-service, inventory-service, order-service,
+                  shipment-service, identity-service, notification-service, search-service, reporting-service]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build (not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          file: infrastructure/docker/spring-service.Dockerfile
+          build-args: |
+            SERVICE=${{ matrix.service }}
+            REVISION=${{ github.sha }}
+          load: true
+          tags: smartlogistics/${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Vulnerability scan (fails on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: smartlogistics/${{ matrix.service }}:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  image-frontend:
+    name: Image (admin-dashboard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend/admin-dashboard
+          file: infrastructure/docker/frontend.Dockerfile
+          load: true
+          tags: smartlogistics/admin-dashboard:ci
+          cache-from: type=gha,scope=admin-dashboard
+          cache-to: type=gha,mode=max,scope=admin-dashboard
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: smartlogistics/admin-dashboard:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  repo-scan:
+    name: Repository scan (secrets, vulnerable dependencies, misconfiguration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: secret,vuln,misconfig
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          # pom.xml: Trivy Maven Central'i ceker ve hiz sinirina (429) takilir; Java bagimliliklari imaj taramasinda (jar'lar) denetlenir.
+          # overlays/dev/infra: yalnizca yerel kume icin tek kopya altyapi (readOnlyRootFilesystem bilincli kapali; uretimde kullanilmaz).
+          skip-files: "**/pom.xml,infrastructure/kubernetes/overlays/dev/infra/infra.yaml"
+          skip-dirs: "secrets,node_modules,target"

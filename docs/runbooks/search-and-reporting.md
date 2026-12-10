@@ -20,7 +20,7 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-se
 docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 \
   --describe --group reporting-service
 ```
-Elasticsearch erişilemezse arama uçları `503` döner ama servis **hazır** kalır (`/actuator/health` DOWN, `readiness` UP); raporlar etkilenmez.
+Elasticsearch erişilemezse arama uçları `503` döner ama servis **hazır** kalır (yönetim portunda `/actuator/health` DOWN, `readiness` UP; bkz. [observability.md](observability.md)); raporlar etkilenmez.
 
 ## Arama indeksini yeniden oluştur (kesintisiz)
 Ne zaman: indeks silindi/bozuldu, mapping/analizör değişti (sürümü `IndexEntity.MAPPING_VERSION` ile artır), Elasticsearch uzun süre kapalıyken olaylar DLT'ye düştü, projection kuralı düzeltildi.

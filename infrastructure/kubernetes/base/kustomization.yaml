@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smartlogistics
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: smartlogistics
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - config.yaml
+  - networkpolicies.yaml
+  - services/gateway-service.yaml
+  - services/product-service.yaml
+  - services/warehouse-service.yaml
+  - services/inventory-service.yaml
+  - services/order-service.yaml
+  - services/shipment-service.yaml
+  - services/identity-service.yaml
+  - services/notification-service.yaml
+  - services/search-service.yaml
+  - services/reporting-service.yaml
+  - services/admin-dashboard.yaml

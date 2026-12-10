@@ -12,11 +12,16 @@ import com.smartlogistics.order.domain.model.Store;
 import com.smartlogistics.order.domain.repository.OrderRepository;
 import com.smartlogistics.order.domain.repository.SagaRepository;
 import com.smartlogistics.order.domain.repository.StoreRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,9 +54,20 @@ public class OrderSagaService {
     private final OrderEventPublisher events;
     private final SagaProperties properties;
     private final Clock clock;
+    private final Timer completionTimer;
 
     public OrderSagaService(OrderRepository orders, SagaRepository sagas, StoreRepository stores,
                             OrderEventPublisher events, SagaProperties properties, Clock clock) {
+        this(orders, sagas, stores, events, properties, clock, new SimpleMeterRegistry());
+    }
+
+    @Autowired
+    public OrderSagaService(OrderRepository orders, SagaRepository sagas, StoreRepository stores,
+                            OrderEventPublisher events, SagaProperties properties, Clock clock,
+                            MeterRegistry meters) {
+        this.completionTimer = Timer.builder("orders.completion.duration")
+                .description("Time from order creation to delivery (saga completed)")
+                .publishPercentileHistogram().register(meters);
         this.orders = orders;
         this.sagas = sagas;
         this.stores = stores;
@@ -226,6 +242,7 @@ public class OrderSagaService {
         orders.update(order);
         sagas.update(saga);
         events.orderDelivered(order);
+        completionTimer.record(Duration.between(order.getCreatedAt(), now));
         log.info("Order delivered id={}", orderId);
     }
 

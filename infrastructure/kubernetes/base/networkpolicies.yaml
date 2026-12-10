@@ -1,0 +1,171 @@
+# Varsayilan: namespace'te HER SEY KAPALI; asagidakiler yalnizca gerekeni acar (en az yetki).
+# Uygulama podlari: smartlogistics.io/tier=app | altyapi: tier=infra | izleme: tier=monitoring
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Tum podlar kume DNS'ine ulasabilir
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Disaridan (ingress controller) yalnizca panel (8080) kabul edilir; gateway'e dogrudan erisim yoktur
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-controller-to-frontend
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: admin-dashboard
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# Panel -> gateway (nginx /api vekili)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-to-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: admin-dashboard
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gateway-service
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-ingress-from-frontend
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-service
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: admin-dashboard
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# Gateway -> is servisleri (HTTP). Servisler birbirini HTTP ile cagirmaz (olaylar Kafka uzerindendir).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-to-backends
+spec:
+  podSelector:
+    matchLabels:
+      smartlogistics.io/tier: app
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gateway-service
+      ports:
+        - {protocol: TCP, port: 8081}
+        - {protocol: TCP, port: 8082}
+        - {protocol: TCP, port: 8083}
+        - {protocol: TCP, port: 8084}
+        - {protocol: TCP, port: 8085}
+        - {protocol: TCP, port: 8086}
+        - {protocol: TCP, port: 8087}
+        - {protocol: TCP, port: 8088}
+        - {protocol: TCP, port: 8089}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-egress-to-backends
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-service
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              smartlogistics.io/tier: app
+      ports:
+        - {protocol: TCP, port: 8081}
+        - {protocol: TCP, port: 8082}
+        - {protocol: TCP, port: 8083}
+        - {protocol: TCP, port: 8084}
+        - {protocol: TCP, port: 8085}
+        - {protocol: TCP, port: 8086}
+        - {protocol: TCP, port: 8087}
+        - {protocol: TCP, port: 8088}
+        - {protocol: TCP, port: 8089}
+---
+# Uygulama servisleri -> altyapi. Hedef kume ici (tier=infra) ya da dis/yonetilen servis olabilir; bu yuzden hedef IP
+# kisitlanmaz, YALNIZCA port kumesi aciktir (PostgreSQL, Kafka, Redis, RabbitMQ, MongoDB, Elasticsearch, Jaeger OTLP).
+# Uretimde dis altyapi icin hedefi ipBlock ile daraltin (overlays/production/README).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-app-egress-to-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      smartlogistics.io/tier: app
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - {protocol: TCP, port: 5432}
+        - {protocol: TCP, port: 9092}
+        - {protocol: TCP, port: 6379}
+        - {protocol: TCP, port: 5672}
+        - {protocol: TCP, port: 27017}
+        - {protocol: TCP, port: 9200}
+        - {protocol: TCP, port: 4318}
+---
+# Yonetim portu (9090: saglik + metrik) yalnizca izleme katmanindan (Prometheus) okunabilir; kubelet probe'lari
+# node'dan gelir ve NetworkPolicy'ye takilmaz.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+spec:
+  podSelector:
+    matchLabels:
+      smartlogistics.io/tier: app
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              smartlogistics.io/tier: monitoring
+      ports:
+        - {protocol: TCP, port: 9090}

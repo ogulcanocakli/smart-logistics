@@ -10,10 +10,27 @@
 
 name: smart-logistics
 
+# Gozlemlenebilirlik (ADR-018): yonetim/metrik portu AYRI ve yalnizca ic agdadir (host'a yayinlanmaz);
+# Prometheus buradan ceker, trace'ler Jaeger'a OTLP/HTTP ile gider, loglar JSON'dur.
+x-observability-env: &obs-env
+  MANAGEMENT_SERVER_PORT: 9090
+  MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: "true"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-1.0}
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+  DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT:-local}
+
+# Sertlestirme (uygulama konteynerleri): tum Linux capability'leri dusuk, ayricalik yukseltme yok, salt-okunur kok dosya sistemi
+# (yalnizca /tmp yazilabilir). Kubernetes manifest'leriyle ayni guvenlik duruşu (ADR-020).
 x-spring-service: &spring-service
   restart: unless-stopped
   networks: [smartlogistics]
   stop_grace_period: 30s
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs:
+    - /tmp:size=128m,mode=1777
 
 services:
   # ======================= Altyapi =======================
@@ -205,6 +222,68 @@ services:
       start_period: 20s
     networks: [smartlogistics]
 
+  # ======================= Gozlemlenebilirlik (ADR-018) =======================
+  # Trace: servisler -> Jaeger (OTLP/HTTP 4318). Metrik: Prometheus servislerin yonetim portunu (9090) ceker.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"   # UI
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:16686/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks: [smartlogistics]
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./infrastructure/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [smartlogistics]
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health | grep -q ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks: [smartlogistics]
+
   # ======================= Uygulama servisleri =======================
   product-service:
     <<: *spring-service
@@ -222,6 +301,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8081
       SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -232,7 +312,7 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -254,6 +334,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8082
       SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -264,7 +345,7 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -288,6 +369,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8083
       SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -300,7 +382,7 @@ services:
     ports:
       - "127.0.0.1:8083:8083"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -322,6 +404,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8084
       SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -332,7 +415,7 @@ services:
     ports:
       - "127.0.0.1:8084:8084"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -356,6 +439,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8085
       SECURITY_JWT_PUBLIC_KEY_LOCATION: file:/run/secrets/jwt_public_key
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -367,7 +451,7 @@ services:
     ports:
       - "127.0.0.1:8085:8085"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -385,6 +469,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      <<: *obs-env
       SERVER_PORT: 8086
       IDENTITY_DB_URL: jdbc:postgresql://postgres:5432/identity_db
       IDENTITY_DB_USER: identity_user
@@ -398,7 +483,7 @@ services:
     ports:
       - "127.0.0.1:8086:8086"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8086/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -422,6 +507,7 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
+      <<: *obs-env
       SERVER_PORT: 8087
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       NOTIFICATION_DB_URL: jdbc:postgresql://postgres:5432/notification_db
@@ -436,7 +522,7 @@ services:
     ports:
       - "127.0.0.1:8087:8087"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8087/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -460,6 +546,7 @@ services:
       elasticsearch-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8088
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       ELASTICSEARCH_URI: http://elasticsearch:9200
@@ -470,7 +557,7 @@ services:
     ports:
       - "127.0.0.1:8088:8088"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8088/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -492,6 +579,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     environment:
+      <<: *obs-env
       SERVER_PORT: 8089
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       REPORTING_DB_URL: jdbc:postgresql://postgres:5432/reporting_db
@@ -502,7 +590,7 @@ services:
     ports:
       - "127.0.0.1:8089:8089"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8089/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -538,6 +626,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      <<: *obs-env
       SERVER_PORT: 8080
       SEARCH_SERVICE_URL: http://search-service:8088
       REPORTING_SERVICE_URL: http://reporting-service:8089
@@ -556,7 +645,7 @@ services:
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"   # 8080 baska bir uygulamada doluysa .env -> GATEWAY_PORT
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -574,10 +663,18 @@ services:
         condition: service_healthy
     environment:
       GATEWAY_URL: http://gateway-service:8080
+    # nginx-unprivileged: salt-okunur kok + yalnizca gereken yollar yazilabilir (conf.d: sablondan uretilen default.conf)
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /var/cache/nginx:size=64m,uid=101,gid=101
+      - /etc/nginx/conf.d:size=1m,uid=101,gid=101
     ports:
       - "127.0.0.1:4200:8080"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz | grep -q ok"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q ok"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -601,3 +698,5 @@ volumes:
   rabbitmq-data:
   mongo-data:
   elasticsearch-data:
+  prometheus-data:
+  grafana-data:

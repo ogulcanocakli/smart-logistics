@@ -1,0 +1,60 @@
+# Uyari kurallari (Alertmanager yok: Prometheus/Grafana "Alerts" sayfasinda gorunur; uretimde Alertmanager baglanir).
+groups:
+  - name: smartlogistics
+    rules:
+      - alert: ServiceDown
+        expr: up{job="spring-services"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} metrikleri cekilemiyor (servis kapali olabilir)"
+
+      - alert: HighHttpErrorRate
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: son 5 dk'da 5xx orani %5'in uzerinde"
+
+      - alert: OutboxBacklogGrowing
+        expr: messaging_outbox_pending > 100
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: outbox'ta 5 dk'dir 100'den fazla yayinlanmamis olay var (Kafka erisilemiyor olabilir)"
+
+      - alert: EventsDeadLettered
+        expr: increase(messaging_dlt_records_total[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: {{ $labels.topic }} konusunda DLT'ye mesaj dustu (runbook: dead-letter-queue.md)"
+
+      - alert: KafkaConsumerLagHigh
+        expr: max by (service) (kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: Kafka tuketici gecikmesi 5 dk'dir 1000 kaydin uzerinde"
+
+      - alert: RabbitMQQueueBacklog
+        expr: sum by (queue) (rabbitmq_detailed_queue_messages_ready) > 500
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "RabbitMQ {{ $labels.queue }} kuyrugunda 10 dk'dir 500'den fazla bekleyen mesaj var"
+
+      - alert: HikariPoolSaturated
+        expr: hikaricp_connections_active / hikaricp_connections_max > 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: veritabani baglanti havuzu %90'in uzerinde dolu"
+
+      - alert: JvmHeapNearLimit
+        expr: sum by (service) (jvm_memory_used_bytes{area="heap"}) / sum by (service) (jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }}: JVM heap %90'in uzerinde"

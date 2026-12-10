@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Kaynak dosyalar (pano/alarm/datasource) docker-compose ile PAYLASILIR: tek dogruluk kaynagi infrastructure/monitoring.
+# Bu nedenle kok disindan dosya okunur:  kubectl kustomize --load-restrictor=LoadRestrictionsNone  (scripts/k8s-render.sh)
+resources:
+  - monitoring.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+  - name: prometheus-rules
+    files:
+      - alerts.yml=../../monitoring/prometheus/alerts.yml
+  - name: grafana-datasources
+    files:
+      - datasources.yml=../../monitoring/grafana/provisioning/datasources/datasources.yml
+  - name: grafana-dashboard-provider
+    files:
+      - provider.yml=../../monitoring/grafana/provisioning/dashboards/provider.yml
+  - name: grafana-dashboards
+    files:
+      - ../../monitoring/grafana/dashboards/platform-health.json
+      - ../../monitoring/grafana/dashboards/jvm-resources.json
+      - ../../monitoring/grafana/dashboards/kafka-rabbitmq.json
+      - ../../monitoring/grafana/dashboards/order-flow.json
+      - ../../monitoring/grafana/dashboards/inventory-reservations.json
+      - ../../monitoring/grafana/dashboards/api-latency-errors.json

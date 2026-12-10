@@ -91,7 +91,18 @@ public class GatewaySecurityConfiguration {
     }
 
     @Bean
-    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ReactiveJwtDecoder decoder) {
+    SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, ReactiveJwtDecoder decoder,
+                                                  org.springframework.core.env.Environment environment) {
+        // Ayri yonetim portu verilmisse metrikler yalnizca o porttan (ic ag, Prometheus) kimliksiz sunulur; dis kapi
+        // (8080) uzerinden /actuator/** hep reddedilir (ADR-018).
+        Integer managementPort = environment.getProperty("management.server.port", Integer.class);
+        org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher managementRequest = exchange -> {
+            var local = exchange.getRequest().getLocalAddress();
+            boolean match = managementPort != null && managementPort > 0 && local != null
+                    && local.getPort() == managementPort && exchange.getRequest().getPath().value().startsWith("/actuator/");
+            return match ? org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher.MatchResult.match()
+                    : org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher.MatchResult.notMatch();
+        };
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable) // token tabanli; tarayici oturumu/cerezi yok
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
@@ -102,6 +113,7 @@ public class GatewaySecurityConfiguration {
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflight kimlik tasimaz
                         .pathMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info")
                         .permitAll()
+                        .matchers(managementRequest).permitAll()
                         .pathMatchers("/actuator/**").denyAll()
                         .pathMatchers(HttpMethod.POST, PUBLIC_AUTH_PATHS).permitAll()
                         .anyExchange().authenticated())

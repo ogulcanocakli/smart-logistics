@@ -60,11 +60,19 @@ public class SecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(SecurityFilterChain.class)
-    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, SecurityProperties properties) throws Exception {
+    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, SecurityProperties properties,
+                                               org.springframework.core.env.Environment environment) throws Exception {
+        // Ayri yonetim portu (management.server.port) verilmisse metrikler YALNIZCA o porttan, kimliksiz sunulur:
+        // port yalnizca ic agda (Prometheus) erisilebilirdir, uygulama portundan metrik okunamaz (ADR-018).
+        Integer managementPort = environment.getProperty("management.server.port", Integer.class);
         http.csrf(csrf -> csrf.disable()) // token tabanli, tarayici oturumu/cerezi yok
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/actuator/health/**", "/actuator/health", "/actuator/info").permitAll();
+                    if (managementPort != null && managementPort > 0) {
+                        auth.requestMatchers(request -> request.getLocalPort() == managementPort
+                                && request.getRequestURI().startsWith("/actuator/")).permitAll();
+                    }
                     if (!properties.publicPaths().isEmpty()) {
                         auth.requestMatchers(properties.publicPaths().toArray(String[]::new)).permitAll();
                     }

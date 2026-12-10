@@ -2,6 +2,7 @@ package com.smartlogistics.messaging;
 
 import com.smartlogistics.events.EventEnvelope;
 import com.smartlogistics.observability.CorrelationContext;
+import io.micrometer.tracing.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -22,9 +23,17 @@ public class OutboxEventPublisher {
     private final EventSerializer serializer;
     private final Clock clock;
     private final String producer;
+    private final Tracer tracer;
 
     public OutboxEventPublisher(OutboxRepository repository, EventSerializer serializer, Clock clock,
                                 String producer) {
+        this(repository, serializer, clock, producer, null);
+    }
+
+    /** @param tracer null olabilir (izleme kapali/yok): trace baglami saklanmaz */
+    public OutboxEventPublisher(OutboxRepository repository, EventSerializer serializer, Clock clock,
+                                String producer, Tracer tracer) {
+        this.tracer = tracer;
         this.repository = repository;
         this.serializer = serializer;
         this.clock = clock;
@@ -44,7 +53,7 @@ public class OutboxEventPublisher {
                 aggregateType, aggregateId, now, correlationId, CorrelationContext.currentCausationId(),
                 producer, payload);
         repository.insert(envelope.eventId(), aggregateType, aggregateId, eventType, eventVersion, topic,
-                serializer.serialize(envelope), correlationId, now);
+                serializer.serialize(envelope), correlationId, TraceContexts.currentTraceparent(tracer), now);
         log.debug("Outbox event recorded type={} aggregate={} eventId={}", eventType, aggregateId,
                 envelope.eventId());
         return envelope.eventId();

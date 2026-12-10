@@ -1,0 +1,11 @@
+{
+  "orderId" : "61e9abea-a2ba-3e12-9655-5c135d818e6e",
+  "orderNumber" : "sample-orderNumber",
+  "storeId" : "e6b2bddc-4621-3b65-acf1-81bcb00f302d",
+  "warehouseId" : "7641c15b-f343-39f4-aaab-9d64e744249a",
+  "items" : [ {
+    "productId" : "cfe72f93-8f57-3f93-8d77-049c4d4e765d",
+    "quantity" : 1.5,
+    "unit" : "sample-unit"
+  } ]
+}

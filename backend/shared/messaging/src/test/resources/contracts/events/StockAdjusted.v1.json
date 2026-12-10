@@ -1,0 +1,11 @@
+{
+  "movementId" : "101d7f18-401e-36c3-8fd2-be0c91ecbd2b",
+  "warehouseId" : "7641c15b-f343-39f4-aaab-9d64e744249a",
+  "productId" : "cfe72f93-8f57-3f93-8d77-049c4d4e765d",
+  "movementType" : "sample-movementType",
+  "quantity" : 1.5,
+  "onHandDelta" : 1.5,
+  "onHandQuantity" : 1.5,
+  "reservedQuantity" : 1.5,
+  "referenceId" : "d6cb7550-1de9-39ef-8542-8822a4d6da30"
+}

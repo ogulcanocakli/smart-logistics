@@ -47,7 +47,7 @@ Noktalı oklar asenkron akıştır (Kafka olayları; Notification için RabbitMQ
 gateway'in auth uçları hız sınırı için kullanılır. Token'ı yalnızca Identity imzalar; diğer tüm servisler ve gateway genel anahtarla doğrular.
 
 ## Güvenlik katmanları (Milestone 6, [ADR-010](../adr/010-jwt-identity-and-authorization.md))
-1. **Gateway:** geçerli JWT yoksa 401 (arka uca gitmez); auth uçlarında IP başına hız sınırı; actuator'ın yalnızca health/info'su açık.
+1. **Gateway:** geçerli JWT yoksa 401 (arka uca gitmez); auth uçlarında IP başına hız sınırı; actuator uçları dış kapıdan hiç açık değildir (yalnızca ayrı yönetim portunda, iç ağda).
 2. **Her servis:** token'ı yeniden doğrular (RS256, iss/aud/exp) ve her endpoint'te `@RequiresPermission` ister; açılışta korumasız endpoint varsa servis başlamaz.
 3. **Satır bazlı yetki:** mağaza operatörü yalnızca kendi mağazasının verisini görür (başka mağazanın kaynağı 404).
 4. **Sırlar:** özel anahtar yalnızca Identity'de (Docker secret), repoda anahtar/parola yoktur; parolalar BCrypt; hiçbir şey loglanmaz.
@@ -60,7 +60,12 @@ yeniden oluşturulabilir ([ADR-015](../adr/015-search-projection-and-rebuild.md)
 `frontend/admin-dashboard` (Angular 22 + Material) nginx ile sunulur (`:4200`) ve `/api/`'yi gateway'e aynı origin üzerinden vekil eder; token bellekte, sıkı CSP,
 izne dayalı arayüz yalnızca UX'tir (yetki backend'de) — [ADR-017](../adr/017-angular-admin-dashboard.md), [runbook](../runbooks/frontend.md).
 
-## Tamamlanan (Milestone 0–8)
+## Üretim hazırlığı (Milestone 9)
+Gözlemlenebilirlik (Prometheus, Grafana, Jaeger, JSON log), CI/CD, Kubernetes ve güvenlik incelemesi: [production-readiness.md](production-readiness.md) (diyagramlar),
+[ADR-018](../adr/018-observability.md), [ADR-019](../adr/019-ci-and-image-build.md), [ADR-020](../adr/020-kubernetes-deployment.md), [güvenlik incelemesi](../security/review-milestone-9.md).
+Metrik/sağlık uçları artık **ayrı yönetim portundadır** (9090, hosta yayınlanmaz); dış kapıdan (gateway) `/actuator/*` okunamaz.
+
+## Tamamlanan (Milestone 0–9)
 - Identity & Notifications (Milestone 6): `identity-service` (kullanıcı/rol/izin, JWT + dönen refresh token, kilitleme),
   `shared/security` (doğrulama, izin anotasyonu, uç denetimi), gateway güvenliği + hız sınırı; `notification-service`
   ([ADR-014](../adr/014-notification-delivery-pipeline.md)): Kafka → bildirim tablosu → RabbitMQ (yayın onaylı) → idempotent worker →
@@ -88,11 +93,11 @@ izne dayalı arayüz yalnızca UX'tir (yetki backend'de) — [ADR-017](../adr/01
   `productId`/`warehouseId` doğrulamasında **kullanmıyor** (eventual consistency: yeni oluşturulan ürüne hemen stok girilebilmeli).
   Katı/gevşek doğrulama politikası ayrı bir karar olarak bırakıldı.
 - Outbox/inbox "at-least-once" garantisi verir; exactly-once değildir. Tüketiciler idempotent olmak zorundadır.
-- Kalıcı olarak yayınlanamayan bir outbox satırı kendi aggregate'inin sonraki event'lerini bekletir; backlog metriği/alarmı Milestone 9'da.
-- Kafka/DLT izleme (consumer lag, DLT sayacı) yalnızca `scripts/dlt.sh` ile elle yapılır; metrikler Milestone 9'da.
+- Kalıcı olarak yayınlanamayan bir outbox satırı kendi aggregate'inin sonraki event'lerini bekletir; backlog metriği (`messaging_outbox_pending`) ve `OutboxBacklogGrowing` alarmı vardır ([ADR-018](../adr/018-observability.md)).
+- Kafka tüketici gecikmesi ve DLT sayacı Prometheus/Grafana'da izlenir (`KafkaConsumerLagHigh`, `EventsDeadLettered`); DLT içeriği hâlâ `scripts/dlt.sh` ile incelenir.
 - Rezervasyonda `expires_at`/süre aşımı, `TRANSFER` hareketi, minimum stok uyarısı ve `CONSUMED` geçişi (Shipment, Milestone 5) henüz yok.
 - Reconciliation job yok; defter toplamı ↔ bakiye kontrolü testlerde yapılır (`StockMovementRepository.totals`).
-- Gateway'de yalnızca auth uçlarında hız sınırı var (Redis düşerse açık kalır); genel rate limiting ve circuit breaker henüz yok.
+- Gateway'de yalnızca auth uçlarında hız sınırı var (Redis düşerse açık kalır); genel rate limiting ve circuit breaker henüz yok (production Ingress ek `limit-rps` uygular).
 - `PREPARING`/`READY_FOR_SHIPMENT` operatör endpoint'leriyle ilerler (`order:prepare` izni); `SHIPPED`/`DELIVERED` Shipment
   event'lerinden gelir. Taşıyıcı ve araç bilgileri simülasyondur (sevk anında elle girilir); canlı konum sağlayıcısı yoktur.
 - Sevkiyat kapasite kuralı basit bir simülasyondur (`shipment.max-total-quantity`, toplam miktar); gerçek taşıma planlaması yoktur.

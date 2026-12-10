@@ -20,8 +20,15 @@ public class InboxProcessor implements EventProcessing {
     private final ProcessedEventRepository repository;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final MessagingMetrics metrics;
 
     public InboxProcessor(ProcessedEventRepository repository, PlatformTransactionManager txManager, Clock clock) {
+        this(repository, txManager, clock, MessagingMetrics.NOOP);
+    }
+
+    public InboxProcessor(ProcessedEventRepository repository, PlatformTransactionManager txManager, Clock clock,
+                          MessagingMetrics metrics) {
+        this.metrics = metrics;
         this.repository = repository;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
@@ -38,6 +45,7 @@ public class InboxProcessor implements EventProcessing {
             return true;
         });
         if (Boolean.FALSE.equals(processed)) {
+            metrics.duplicateIgnored(consumer);
             log.info("Duplicate event ignored consumer={} eventId={} type={}", consumer, eventId, eventType);
         }
         return Boolean.TRUE.equals(processed);

@@ -1,9 +1,12 @@
 package com.smartlogistics.identity.infrastructure;
 
 import com.smartlogistics.security.Permissions;
+import com.smartlogistics.security.testing.RestContract;
 import com.smartlogistics.security.testing.TestTokens;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
@@ -23,6 +26,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class IdentitySecurityIntegrationTest extends AbstractIntegrationTest {
 
     private static final String NO_TOKEN = "";
+
+    @Autowired ApplicationContext context;
+
+    @Test
+    void restAndPermissionContractIsStable() throws Exception {
+        RestContract.verify(context);
+    }
 
     private String tokenFor(String roles) throws Exception {
         String email = uniqueEmail("sec");

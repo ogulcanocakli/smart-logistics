@@ -1,0 +1,7 @@
+GET /api/v1/reports/admin/rebuild -> report:admin
+GET /api/v1/reports/dashboard -> report:read
+GET /api/v1/reports/orders/daily -> report:read
+GET /api/v1/reports/orders/status -> report:read
+GET /api/v1/reports/shipments/performance -> report:read
+GET /api/v1/reports/stock/warehouses -> report:read
+POST /api/v1/reports/admin/rebuild -> report:admin

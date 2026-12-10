@@ -1535,19 +1535,19 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 9 — Production Readiness
 
-- [ ] Testcontainers.
-- [ ] Contract tests.
-- [ ] OpenTelemetry.
-- [ ] Prometheus.
-- [ ] Grafana.
-- [ ] Jaeger.
-- [ ] Structured logs.
-- [ ] Docker image optimizasyonu.
-- [ ] Kubernetes manifests.
-- [ ] GitHub Actions.
-- [ ] Security review.
-- [ ] Load / concurrency tests.
-- [ ] Runbook ve mimari diyagramlar.
+- [x] Testcontainers (tüm servislerde; 496 backend testi).
+- [x] Contract tests (24 olay payload altın dosyası + 9 serviste REST/yetki altın dosyası; mutasyonla doğrulandı).
+- [x] OpenTelemetry (OTLP/HTTP; HTTP + Kafka, outbox üzerinden kopmayan iz).
+- [x] Prometheus (13 hedef, 8 uyarı kuralı).
+- [x] Grafana (6 pano, kod olarak).
+- [x] Jaeger.
+- [x] Structured logs (JSON; traceId/spanId/correlationId/eventId).
+- [x] Docker image optimizasyonu (jlink, katmanlı jar, sayısal root olmayan kullanıcı; 382–479 MB → 223–322 MB).
+- [x] Kubernetes manifests (Kustomize; **yalnızca statik doğrulandı**, canlı kümede çalıştırılmadı).
+- [x] GitHub Actions (**henüz bir GitHub deposunda çalıştırılmadı**; `actionlint` ile doğrulandı).
+- [x] Security review (`docs/security/review-milestone-9.md`: 21 bulgu; 12 düzeltildi, 1 kısmen, kalanlar kabul edildi/açık).
+- [x] Load / concurrency tests (k6: 60 eşzamanlı sipariş / 10 stok → fazla satış yok).
+- [x] Runbook ve mimari diyagramlar.
 
 **Kabul kriteri:** Temel akışlar otomatik testli, gözlemlenebilir ve tekrarlanabilir şekilde deploy edilebilir olmalı.
 
@@ -1781,15 +1781,15 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Notification kuyruğu tamamlandı.
 - [x] Search ve Reporting tamamlandı.
 - [x] Angular panel tamamlandı.
-- [ ] CI pipeline tamamlandı.
-- [ ] Observability tamamlandı.
-- [ ] Kubernetes deployment hazırlandı.
+- [x] CI pipeline tamamlandı (workflow'lar yazıldı ve doğrulandı; GitHub deposunda henüz koşmadı).
+- [x] Observability tamamlandı.
+- [x] Kubernetes deployment hazırlandı (statik doğrulama).
 
-**Mevcut durum:** Milestone 0–8 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 9 — Production Readiness.  
-**Sonraki iş:** CI pipeline, observability (Prometheus/Grafana/Jaeger), Kubernetes manifest'leri ve üretim sertleştirmesi (TLS, gizli yönetimi).
+**Mevcut durum:** Milestone 0–9 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** yok (tüm milestone'lar tamamlandı).  
+**Sonraki iş (milestone dışı):** GitHub deposu + ilk CI koşusu, Kubernetes manifest'lerinin canlı kümede denenmesi, JWT anahtar rotasyonu (JWKS), TLS/mesh, Alertmanager, imaj yayın hattı.
 
-**Uygulama notları (Milestone 0–8):**
+**Uygulama notları (Milestone 0–9):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
@@ -1873,3 +1873,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 **Belge sonu — SmartLogistics Project Blueprint**
 
 Bu belge yaşayan bir proje planıdır. Geliştirme sırasında alınan mimari kararlar, gerçek endpoint'ler, event şemaları, test sonuçları ve tamamlanma durumlarıyla güncellenmelidir.
+- Production readiness (Milestone 9, ADR-018/019/020): metrik/sağlık uçları **ayrı yönetim portunda** (9090, hosta yayınlanmaz); `trace_context` sütunu (7 servis) ile outbox üzerinden kopmayan iz;
+  özel metrikler `messaging_*`, `orders_completion_duration_seconds`, `inventory_reservations_total`; compose'ta `x-observability-env` ile JSON log + OTLP; Grafana `GRAFANA_ADMIN_PASSWORD` (.env) ister.
+  Uygulama konteynerleri `cap_drop ALL` + `read_only`. Kubernetes: `infrastructure/kubernetes` (`scripts/k8s-render.sh dev|production`). Yük testi: `scripts/load/run.sh` (k6).
+  Güvenlik incelemesinde bulunan Trivy bulguları düzeltildi (panel tabanı güncellendi, `apk upgrade`, lz4-java/snappy-java sürüm sabitleme).

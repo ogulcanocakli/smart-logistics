@@ -1,0 +1,6 @@
+GET /api/v1/shipments -> shipment:read
+GET /api/v1/shipments/{id} -> shipment:read
+GET /api/v1/shipments/{id}/tracking -> shipment:read
+POST /api/v1/shipments/{id}/deliver -> shipment:deliver
+POST /api/v1/shipments/{id}/dispatch -> shipment:dispatch
+POST /api/v1/shipments/{id}/tracking -> shipment:track

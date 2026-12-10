@@ -22,7 +22,12 @@ json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -1; }
 
 echo "Smoke test -> $G"
 
-[ "$(status "$G/actuator/health")" = 200 ] && pass "gateway health" || fail "gateway health"
+# Saglik/metrik uclari ayri yonetim portundadir (9090, yalnizca ic ag; ADR-018); dis kapidan yalnizca API gorunur.
+[ "$(status "$G/api/v1/products")" = 401 ] && pass "gateway up (anonymous API call rejected with 401)" || fail "gateway not answering as expected"
+for path in /actuator/health /actuator/prometheus /actuator/metrics; do
+  code="$(status "$G$path")"
+  case "$code" in 200) fail "management endpoint $path is exposed on the public gateway port";; *) pass "gateway port does not expose $path ($code)";; esac
+done
 
 # ---- Yonetim paneli (Milestone 8): nginx saglikli, /api ayni origin uzerinden gateway'e gidiyor, guvenlik basliklari var ----
 F="${SMOKE_FRONTEND_URL:-http://localhost:4200}"
@@ -52,8 +57,25 @@ ME=$(curl -sf "$G/api/v1/auth/me"); ADMIN_ID=$(echo "$ME" | json_field id)
 
 # Bildirim abonelikleri (olaylar uretilmeden ONCE): olumlu alici, basarisiz olacak alici ve uygulama ici gelen kutusu
 OK_MAIL="smoke-$SUFFIX@example.com"; BAD_MAIL="smoke-$SUFFIX@fail.example"
-sub() { curl -s -o /dev/null -w '%{http_code}' -X POST "$G/api/v1/notifications/subscriptions" -H 'Content-Type: application/json' \
-  -d "{\"channel\":\"$1\",\"target\":\"$2\",\"eventType\":\"$3\"}"; }
+# Bu kosunun olusturdugu abonelikler cikista SILINIR: kalici "OrderFailed -> fail.example" abonelikleri her basarisiz siparisi
+# (ornegin yuk testi) bloklayici retry'li bildirimlere cogaltir ve tek tuketicili kuyrugu saatlerce tikar.
+SUBS_FILE="$(mktemp)"
+cleanup_subs() {
+  while read -r sid; do
+    [ -n "$sid" ] && curl -s -o /dev/null -X DELETE "$G/api/v1/notifications/subscriptions/$sid" || true
+  done < "$SUBS_FILE"
+  rm -f "$SUBS_FILE"
+}
+trap cleanup_subs EXIT
+sub() {
+  local body code
+  body="$(mktemp)"
+  code=$(curl -s -o "$body" -w '%{http_code}' -X POST "$G/api/v1/notifications/subscriptions" -H 'Content-Type: application/json' \
+    -d "{\"channel\":\"$1\",\"target\":\"$2\",\"eventType\":\"$3\"}")
+  [ "$code" = 201 ] && id_of < "$body" >> "$SUBS_FILE"
+  rm -f "$body"
+  printf '%s' "$code"
+}
 for ev in OrderFailed OrderCancelled OrderDelivered; do
   [ "$(sub EMAIL "$OK_MAIL" $ev)" = 201 ] || fail "subscribe $ev"
 done
@@ -113,7 +135,7 @@ curl -sf "$G/api/v1/inventory/movements?warehouseId=$WH&productId=$PROD" | grep 
 # ---- Order saga (Milestone 4): Order -> Kafka -> Inventory -> Kafka -> Order ----
 # Bu noktada stok: 10 (rezervasyon testi serbest birakti). Saga sonuclari asenkrondur; durum yoklanir.
 wait_status() {  # $1 orderId  $2 beklenen durum  $3 saniye
-  for i in $(seq 1 "${3:-30}"); do
+  for _ in $(seq 1 "${3:-30}"); do
     st=$(curl -sf "$G/api/v1/orders/$1" | sed -n 's/.*"status":"\([A-Z_]*\)".*/\1/p' | head -1)
     [ "$st" = "$2" ] && return 0; sleep 1
   done
@@ -156,7 +178,7 @@ curl -sf "$G/api/v1/orders/$ORD1/status" | grep -q '"to":"CANCELLATION_PENDING"'
 
 # ---- Shipment (Milestone 5): siparis -> sevkiyat -> hazirlik -> sevk -> takip -> teslim ----
 wait_ship() {  # $1 shipmentId  $2 beklenen durum  $3 saniye
-  for i in $(seq 1 "${3:-30}"); do
+  for _ in $(seq 1 "${3:-30}"); do
     st=$(curl -sf "$G/api/v1/shipments/$1" | sed -n 's/.*"status":"\([A-Z_]*\)".*/\1/p' | head -1)
     [ "$st" = "$2" ] && return 0; sleep 1
   done
@@ -167,13 +189,13 @@ ship_of() { curl -sf "$G/api/v1/shipments?orderId=$1" | sed -n 's/.*"content":\[
 # 1) yasam dongusu: 2 adet siparis -> CONFIRMED -> sevkiyat planlanir (CREATED)
 ORD3=$(curl -sf -X POST "$G/api/v1/orders" -H 'Content-Type: application/json' -d "$(order_body 2)" | id_of)
 wait_status "$ORD3" CONFIRMED 30 && pass "order 3 CONFIRMED" || fail "order 3 not confirmed"
-for i in $(seq 1 30); do SHP=$(ship_of "$ORD3"); [ -n "$SHP" ] && break; sleep 1; done
+for _ in $(seq 1 30); do SHP=$(ship_of "$ORD3"); [ -n "$SHP" ] && break; sleep 1; done
 [ -n "$SHP" ] && pass "saga: shipment planned by Shipment Service" || fail "no shipment for order 3"
 wait_ship "$SHP" CREATED 10 && pass "shipment CREATED (destination from the order)" || fail "shipment status"
 curl -sf "$G/api/v1/shipments/$SHP" | grep -q '"destinationCity":"Istanbul"' && pass "destination carried through OrderConfirmed" || fail "destination"
 
 # 2) hazirlik: saga FULFILLMENT'a gecince (ShipmentCreated islenince) baslatilabilir
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   CODE=$(status -X POST "$G/api/v1/orders/$ORD3/prepare"); [ "$CODE" = 200 ] && break; sleep 1
 done
 [ "$CODE" = 200 ] && pass "order PREPARING (after the shipment was planned)" || fail "prepare (got $CODE)"
@@ -261,7 +283,7 @@ LOGOUT_REFRESH=$(echo "$LOGOUT_LOGIN" | json_field refreshToken); LOGOUT_BODY=$(
 
 # ---- Bildirimler (Milestone 6): Kafka -> bildirim gorevi -> RabbitMQ -> worker -> mock e-posta ----
 wait_notif() {  # $1 alici  $2 olay turu  $3 beklenen durum  $4 saniye -> bildirim kimligini yazdirir
-  for i in $(seq 1 "${4:-30}"); do
+  for _ in $(seq 1 "${4:-30}"); do
     N=$(curl -sf "$G/api/v1/notifications?eventType=$2&size=200" | tr '{' '\n' | grep "\"recipient\":\"$1\"" | grep "\"status\":\"$3\"" | head -1)
     [ -n "$N" ] && { echo "$N" | json_field id; return 0; }; sleep 1
   done
@@ -282,13 +304,13 @@ curl -sf "$G/api/v1/notifications/inbox" | grep -q 'was delivered' && pass "in-a
 MAN=$(curl -sf -X POST "$G/api/v1/notifications" -H 'Content-Type: application/json' \
   -d "{\"recipient\":\"manual-$SUFFIX@example.com\",\"subject\":\"Manual\",\"body\":\"queued by hand\"}" | id_of)
 [ -n "$MAN" ] && pass "manual notification task queued (202)" || fail "manual enqueue"
-for i in $(seq 1 30); do curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && break; sleep 1; done
+for _ in $(seq 1 30); do curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && break; sleep 1; done
 curl -sf "$G/api/v1/notifications/$MAN" | grep -q '"status":"SENT"' && pass "manual task delivered" || fail "manual task not sent"
 [ "$(code_op "$G/api/v1/notifications")" = 403 ] && pass "store operator cannot read notification tasks -> 403" || fail "notification list allowed"
 
 # ---- Arama ve raporlama (Milestone 7): olaylardan beslenen projection'lar ----
 wait_for() {  # $1 yol  $2 aranan desen (grep -E)  $3 saniye   [token otomatik]
-  for i in $(seq 1 "${3:-40}"); do
+  for _ in $(seq 1 "${3:-40}"); do
     curl -sf "$G$1" 2>/dev/null | grep -qE "$2" && return 0; sleep 1
   done; return 1
 }
@@ -352,7 +374,7 @@ TOTAL_AFTER=$(ord_total); STOCK_AFTER=$(stock_on_hand)
 
 # ---- Hiz siniri: auth uclari IP basina sinirlidir (gateway, Redis) ----
 GOT429=0
-for i in $(seq 1 25); do
+for _ in $(seq 1 25); do
   [ "$(status -X POST "$G/api/v1/auth/login" -H 'Content-Type: application/json' -d "$(login_body "nobody-$SUFFIX@example.com" "wrong-Password-1")")" = 429 ] && GOT429=1
 done
 [ "$GOT429" = 1 ] && pass "rate limit: rapid login attempts -> 429" || fail "no 429 after 25 rapid login attempts"
@@ -367,7 +389,7 @@ topic_dump() {  # $1 topic: tum mesajlari yazdirir (hata durumunda bos)
 if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   echo "Event flow (needs the Docker Compose stack in the current directory):"
   # Product Service'in outbox'tan yayinladigi ProductCreated event'i Kafka'da gorunmeli.
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     EVENTS=$(docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
       --topic product.events --from-beginning --timeout-ms 4000 2>/dev/null | grep -E "\"sku\": ?\"SMK-$SUFFIX\"" || true)
     [ -n "$EVENTS" ] && break; sleep 1
@@ -379,7 +401,7 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
 
   # Inventory bu event'i tuketip yerel referans tablosuna yazmali (inbox).
   . ./.env
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     NAME=$(docker compose exec -T postgres psql -U "$POSTGRES_USER" -d inventory_db -Atc \
       "select name from product_refs where product_id = '$PROD'" 2>/dev/null || true)
     [ "$NAME" = "Smoke Product v2" ] && break; sleep 1
@@ -402,7 +424,7 @@ if [ -f .env ] && docker compose ps --status running kafka >/dev/null 2>&1; then
   grep -qE "\"orderId\": ?\"$ORDER\"" <<<"$DUMP" \
     && pass "InventoryReserved/Released published to inventory.events" || fail "inventory.events missing order events"
   # Basarisiz bildirimin mesaji RabbitMQ'da dead-letter kuyrugunda kalir (broker seviyesinde gorunurluk).
-  for i in $(seq 1 10); do
+  for _ in $(seq 1 10); do
     DLQ=$(docker compose exec -T rabbitmq rabbitmqctl -q list_queues name messages 2>/dev/null | awk '$1=="notifications.email.dlq"{print $2}')
     [ "${DLQ:-0}" -ge 1 ] && break; sleep 1
   done

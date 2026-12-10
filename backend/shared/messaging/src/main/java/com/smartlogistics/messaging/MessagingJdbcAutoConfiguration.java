@@ -1,5 +1,6 @@
 package com.smartlogistics.messaging;
 
+import io.micrometer.tracing.Tracer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -36,8 +37,10 @@ public class MessagingJdbcAutoConfiguration {
     @Bean
     public OutboxEventPublisher outboxEventPublisher(OutboxRepository repository, EventSerializer serializer,
                                                      ObjectProvider<Clock> clock,
-                                                     @Value("${spring.application.name}") String producer) {
-        return new OutboxEventPublisher(repository, serializer, clock.getIfAvailable(Clock::systemUTC), producer);
+                                                     @Value("${spring.application.name}") String producer,
+                                                     ObjectProvider<Tracer> tracer) {
+        return new OutboxEventPublisher(repository, serializer, clock.getIfAvailable(Clock::systemUTC), producer,
+                tracer.getIfAvailable());
     }
 
     @Bean
@@ -45,8 +48,10 @@ public class MessagingJdbcAutoConfiguration {
             matchIfMissing = true)
     public OutboxRelay outboxRelay(OutboxRepository repository, KafkaTemplate<String, String> kafka,
                                    PlatformTransactionManager txManager, MessagingProperties properties,
-                                   ObjectProvider<Clock> clock) {
-        return new OutboxRelay(repository, kafka, txManager, properties, clock.getIfAvailable(Clock::systemUTC));
+                                   ObjectProvider<Clock> clock, MessagingMetrics metrics) {
+        metrics.registerOutboxBacklog(repository::countPending);
+        return new OutboxRelay(repository, kafka, txManager, properties, clock.getIfAvailable(Clock::systemUTC),
+                metrics);
     }
 
     @Bean
@@ -56,8 +61,8 @@ public class MessagingJdbcAutoConfiguration {
 
     @Bean
     public InboxProcessor inboxProcessor(ProcessedEventRepository repository, PlatformTransactionManager txManager,
-                                         ObjectProvider<Clock> clock) {
-        return new InboxProcessor(repository, txManager, clock.getIfAvailable(Clock::systemUTC));
+                                         ObjectProvider<Clock> clock, MessagingMetrics metrics) {
+        return new InboxProcessor(repository, txManager, clock.getIfAvailable(Clock::systemUTC), metrics);
     }
 
     @Bean

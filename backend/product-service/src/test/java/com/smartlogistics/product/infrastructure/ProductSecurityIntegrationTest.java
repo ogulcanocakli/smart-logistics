@@ -2,12 +2,14 @@ package com.smartlogistics.product.infrastructure;
 
 import com.smartlogistics.security.Permissions;
 import com.smartlogistics.security.testing.PermissionMatrix.Endpoint;
+import com.smartlogistics.security.testing.RestContract;
 import com.smartlogistics.security.testing.TestSecurityConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
@@ -30,6 +32,12 @@ class ProductSecurityIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired MockMvc mvc;
+    @Autowired ApplicationContext context;
+
+    @Test
+    void restAndPermissionContractIsStable() throws Exception {
+        RestContract.verify(context);
+    }
 
     @Test
     void everyEndpointEnforcesItsPermission() throws Exception {

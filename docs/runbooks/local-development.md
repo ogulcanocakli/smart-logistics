@@ -21,6 +21,7 @@ docker compose ps               # hepsi healthy olmalı
 | Servis | Adres |
 |---|---|
 | Yönetim paneli (Angular) | http://localhost:4200 ([frontend.md](frontend.md)) |
+| Grafana / Prometheus / Jaeger | http://localhost:3000 / :9090 / :16686 ([observability.md](observability.md)) |
 | Gateway | http://localhost:8080 (`.env` → `GATEWAY_PORT` ile değişir) |
 | Product Swagger UI | http://localhost:8081/swagger-ui.html |
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
@@ -79,5 +80,6 @@ docker compose down -v          # TÜM verileri (volume) siler
 
 ## Sorun giderme
 - **`variable is not set`:** `.env` eksik → `cp .env.example .env`.
+- **Sağlık/metrik uçları** uygulama portunda değil, **yönetim portundadır** (9090, hosta yayınlanmaz): `docker compose exec <servis> wget -qO- http://127.0.0.1:9090/actuator/health/readiness` ([observability.md](observability.md)).
 - **Servis `unhealthy`:** `docker compose logs <servis>`; çoğunlukla Postgres şifresinin `.env` ile volume'daki şifreyle uyuşmaması.
 - **Testcontainers bağlanamıyor:** Docker Desktop çalışıyor mu? `docker info`.

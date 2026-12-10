@@ -3,7 +3,7 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–8** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications, Search & Reporting, Angular Dashboard).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–9** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications, Search & Reporting, Angular Dashboard, Production Readiness).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
@@ -11,7 +11,7 @@ portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 Java 21 · Spring Boot 4.2 · Spring Cloud Gateway 2026.0 · PostgreSQL 17 · MongoDB 7 · Flyway · Redis · Apache Kafka (KRaft) ·
 Elasticsearch · RabbitMQ · Docker Compose · Testcontainers · springdoc-openapi
 Angular 22 · Angular Material · nginx
-(Planlanan: Prometheus/Grafana/Jaeger, Kubernetes)
+OpenTelemetry · Prometheus · Grafana · Jaeger · GitHub Actions · Kubernetes (Kustomize) · k6
 
 ## Mimari
 ```mermaid
@@ -80,6 +80,9 @@ Gereksinimler: Docker Desktop, (testler/IDE için) Java 21. Ayrıntılar: [`docs
 | Reporting Swagger UI | http://localhost:8089/swagger-ui.html |
 | Elasticsearch | http://localhost:9200 (kimlik doğrulamalı) |
 | RabbitMQ yönetim | http://localhost:15672 |
+| Grafana (6 pano) | http://localhost:3000 (`admin` / `.env` → `GRAFANA_ADMIN_PASSWORD`) |
+| Prometheus | http://localhost:9090 |
+| Jaeger (iz arama) | http://localhost:16686 |
 
 ## Kimlik doğrulama ve yetki
 Gateway dahil **tüm API'ler JWT ister** (yalnızca `login/refresh/logout` ve sağlık uçları açıktır). Karar ve sınırlar: [ADR-010](docs/adr/010-jwt-identity-and-authorization.md).
@@ -102,6 +105,14 @@ worker'a gider (retry, DLQ, mock e-posta). Mimari: [ADR-014](docs/adr/014-notifi
 - `GET/POST /api/v1/notifications` (görevler; `POST` elle e-posta görevi kuyruğa alır), `GET /api/v1/notifications/{id}`, `POST /api/v1/notifications/{id}/retry`
 - `GET/POST /api/v1/notifications/subscriptions`, `DELETE /api/v1/notifications/subscriptions/{id}`, `GET /api/v1/notifications/templates`
 - `GET /api/v1/notifications/inbox`, `POST /api/v1/notifications/inbox/{id}/read` (kullanıcının kendi uygulama içi bildirimleri)
+
+## Gözlemlenebilirlik, CI/CD, Kubernetes (Milestone 9)
+- **Gözlemlenebilirlik:** Grafana'da 6 pano, Prometheus'ta 8 uyarı, Jaeger'da gateway'den Kafka tüketicilerine uzanan tek iz, JSON loglar (`traceId`, `correlationId`, `eventId`).
+  Metrik/sağlık uçları ayrı yönetim portundadır (hosta yayınlanmaz). Runbook: [`docs/runbooks/observability.md`](docs/runbooks/observability.md) · [ADR-018](docs/adr/018-observability.md)
+- **CI:** `.github/workflows/` (derleme + test, imaj + Trivy, CodeQL, gece E2E; action'lar SHA'ya sabit) · [ADR-019](docs/adr/019-ci-and-image-build.md). *Henüz bir GitHub deposunda çalıştırılmadı.*
+- **Kubernetes:** `infrastructure/kubernetes` (Kustomize, Pod Security `restricted`, varsayılan-reddet NetworkPolicy, HPA/PDB, TLS'li Ingress) · [README](infrastructure/kubernetes/README.md) · [ADR-020](docs/adr/020-kubernetes-deployment.md). *Yalnızca statik doğrulandı, canlı kümede denenmedi.*
+- **Testler:** olay ve REST/yetki **sözleşme testleri**, yük/eşzamanlılık testi (`scripts/load/run.sh`: 60 eşzamanlı sipariş, 10 stok → fazla satış yok).
+- **Güvenlik incelemesi:** [`docs/security/review-milestone-9.md`](docs/security/review-milestone-9.md) · diyagramlar: [`docs/architecture/production-readiness.md`](docs/architecture/production-readiness.md)
 
 ## Yönetim paneli (Angular)
 `docker compose up -d --build` sonrası **http://localhost:4200** (giriş: `.env` → `IDENTITY_BOOTSTRAP_ADMIN_EMAIL/PASSWORD`). Dashboard, ürün/depo/mağaza/stok, sipariş (saga takibi), sevkiyat ve kullanıcı yönetimi;
@@ -185,7 +196,7 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 6 — Identity & Notifications | ✅ |
 | 7 — Search & Reporting | ✅ |
 | 8 — Angular Dashboard | ✅ |
-| 9 — Production Readiness | ⏳ |
+| 9 — Production Readiness | ✅ (CI ve Kubernetes manifest'leri henüz canlı ortamda çalıştırılmadı; bkz. aşağıdaki bölüm) |
 
 ## Bilinen kısıtlar
 - Access token anında iptal edilemez (en çok 15 dk); tek imza anahtarı (JWKS/`kid` yok, anahtar döndürmek herkesi çıkarır); MFA, self-servis kayıt ve parola sıfırlama e-postası yok.

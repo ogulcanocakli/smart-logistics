@@ -1,0 +1,6 @@
+GET /api/v1/search/admin/indices -> search:admin
+GET /api/v1/search/admin/rebuild -> search:admin
+GET /api/v1/search/orders -> search:read
+GET /api/v1/search/products -> search:read
+GET /api/v1/search/shipments -> search:read
+POST /api/v1/search/admin/rebuild -> search:admin
