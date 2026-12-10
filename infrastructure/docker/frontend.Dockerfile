@@ -3,7 +3,7 @@
 # Build context: ./frontend/admin-dashboard
 
 # ---------- build ----------
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /workspace
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
