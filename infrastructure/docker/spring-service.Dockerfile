@@ -45,7 +45,7 @@ RUN CP="$(find /extracted -name '*.jar' -path '*/lib/*' | tr '\n' ':')" \
  && jlink --add-modules "$MODULES" --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 
 # ---------- runtime ----------
-FROM alpine:3.24
+FROM alpine:3.25
 ARG SERVICE
 ARG VERSION=dev
 ARG REVISION=unknown
