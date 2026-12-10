@@ -45,7 +45,7 @@
         <springdoc.version>3.2.1</springdoc.version>
         <!-- Kafka istemcisinin gecisli sikistirma kutuphaneleri: Trivy HIGH bulgulari (CVE-2026-106451, -108106, -93451) icin
              duzeltilmis surumlere sabitlendi (M9 guvenlik incelemesi). Boot yonetimi bunlari kapsamiyor. -->
-        <lz4-java.version>1.11.4</lz4-java.version>
+        <lz4-java.version>1.15.0</lz4-java.version>
         <snappy-java.version>1.1.10.9</snappy-java.version>
     </properties>
 
