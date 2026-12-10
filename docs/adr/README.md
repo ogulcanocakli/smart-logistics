@@ -20,3 +20,4 @@ Her ADR: **Context · Decision · Alternatives considered · Consequences · Sta
 | [014](014-notification-delivery-pipeline.md) | Bildirim teslimat hattı (Kafka → tablo → RabbitMQ → worker) | Accepted |
 | [015](015-search-projection-and-rebuild.md) | Arama indeksi bir projection'dır ve Kafka'dan yeniden oluşturulabilir | Accepted |
 | [016](016-reporting-read-model.md) | Raporlama, olaylardan beslenen PostgreSQL read model'idir | Accepted |
+| [017](017-angular-admin-dashboard.md) | Angular paneli: bellekte access token, aynı-origin nginx proxy, sıkı CSP | Accepted |

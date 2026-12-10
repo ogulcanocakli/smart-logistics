@@ -1,0 +1,15 @@
+.back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.banner { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 10px; background: #ffe9b8; color: #4a3200; }
+.banner.danger { background: var(--mat-sys-error-container); color: var(--mat-sys-on-error-container); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; padding: 0; margin: 16px 0 24px; }
+.step { display: flex; align-items: center; gap: 6px; color: var(--mat-sys-on-surface-variant); }
+.step.done { color: #2e7d32; }
+.step.current { color: var(--mat-sys-primary); font-weight: 600; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 24px; }
+h2 { font: var(--mat-sys-title-medium); margin: 0 0 8px; }
+dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0 0 24px; }
+dt { color: var(--mat-sys-on-surface-variant); }
+dd { margin: 0; }
+.history { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; border-left: 2px solid var(--mat-sys-outline-variant); padding-left: 16px; }
+.history li { display: grid; gap: 2px; }
+.when { font: var(--mat-sys-label-small); color: var(--mat-sys-on-surface-variant); }

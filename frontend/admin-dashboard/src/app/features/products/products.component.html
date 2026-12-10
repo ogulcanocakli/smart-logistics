@@ -1,0 +1,76 @@
+<app-page-header title="Products" subtitle="Catalog of items that can be stored and ordered">
+  @if (auth.can(P.PRODUCT_WRITE)) {
+    <button mat-stroked-button type="button" (click)="manageCategories()"><mat-icon aria-hidden="true">category</mat-icon>Categories</button>
+    <button mat-flat-button type="button" (click)="edit()"><mat-icon aria-hidden="true">add</mat-icon>New product</button>
+  }
+</app-page-header>
+
+<form class="toolbar-row" role="search" (submit)="$event.preventDefault()">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Search name, SKU or barcode</mat-label>
+    <input matInput [formControl]="q" type="search" />
+    <mat-icon matSuffix aria-hidden="true">search</mat-icon>
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Category</mat-label>
+    <mat-select [formControl]="category">
+      <mat-option value="">All categories</mat-option>
+      @for (c of categories(); track c.id) {
+        <mat-option [value]="c.id">{{ c.name }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Status</mat-label>
+    <mat-select [formControl]="active">
+      <mat-option value="">All</mat-option>
+      <mat-option value="true">Active</mat-option>
+      <mat-option value="false">Inactive</mat-option>
+    </mat-select>
+  </mat-form-field>
+</form>
+
+<app-state [loading]="loading()" [error]="error()" [empty]="rows().length === 0" emptyText="No products match your filters." (retry)="load()">
+  <div class="table-wrap">
+    <table mat-table [dataSource]="rows()" matSort [matSortActive]="sort().split(',')[0]" [matSortDirection]="$any(sort().split(',')[1])" (matSortChange)="onSort($event)">
+      <ng-container matColumnDef="sku">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="sku">SKU</th>
+        <td mat-cell *matCellDef="let p" class="mono">{{ p.sku }}</td>
+      </ng-container>
+      <ng-container matColumnDef="name">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="name">Name</th>
+        <td mat-cell *matCellDef="let p">{{ p.name }}@if (p.barcode) { <small class="muted"> · {{ p.barcode }}</small> }</td>
+      </ng-container>
+      <ng-container matColumnDef="category">
+        <th mat-header-cell *matHeaderCellDef>Category</th>
+        <td mat-cell *matCellDef="let p">{{ (p.categoryId && categoryName().get(p.categoryId)) || '—' }}</td>
+      </ng-container>
+      <ng-container matColumnDef="unit">
+        <th mat-header-cell *matHeaderCellDef>Unit</th>
+        <td mat-cell *matCellDef="let p">{{ p.unit }}</td>
+      </ng-container>
+      <ng-container matColumnDef="status">
+        <th mat-header-cell *matHeaderCellDef>Status</th>
+        <td mat-cell *matCellDef="let p"><app-status-chip [status]="p.active ? 'ACTIVE' : 'INACTIVE'" /></td>
+      </ng-container>
+      <ng-container matColumnDef="updatedAt">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="updatedAt">Updated</th>
+        <td mat-cell *matCellDef="let p">{{ p.updatedAt | date: 'short' }}</td>
+      </ng-container>
+      <ng-container matColumnDef="actions">
+        <th mat-header-cell *matHeaderCellDef><span class="sr-only">Actions</span></th>
+        <td mat-cell *matCellDef="let p">
+          @if (auth.can(P.PRODUCT_WRITE)) {
+            <button mat-icon-button type="button" (click)="edit(p)" [attr.aria-label]="'Edit ' + p.name" matTooltip="Edit"><mat-icon>edit</mat-icon></button>
+            @if (p.active) {
+              <button mat-icon-button type="button" (click)="deactivate(p)" [attr.aria-label]="'Deactivate ' + p.name" matTooltip="Deactivate"><mat-icon>block</mat-icon></button>
+            }
+          }
+        </td>
+      </ng-container>
+      <tr mat-header-row *matHeaderRowDef="columns"></tr>
+      <tr mat-row *matRowDef="let row; columns: columns"></tr>
+    </table>
+  </div>
+  <mat-paginator [length]="total()" [pageIndex]="page()" [pageSize]="size()" [pageSizeOptions]="[10, 20, 50]" (page)="onPage($event)" aria-label="Select page of products" />
+</app-state>

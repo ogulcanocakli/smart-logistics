@@ -56,7 +56,11 @@ gateway'in auth uçları hız sınırı için kullanılır. Token'ı yalnızca I
 `search-service` (8088, Elasticsearch) ve `reporting-service` (8089, `reporting_db`) yalnızca Kafka olaylarından beslenen **türetilmiş** verilerdir ve olaylardan
 yeniden oluşturulabilir ([ADR-015](../adr/015-search-projection-and-rebuild.md), [ADR-016](../adr/016-reporting-read-model.md), [runbook](../runbooks/search-and-reporting.md)).
 
-## Tamamlanan (Milestone 0–7)
+## Yönetim paneli (Milestone 8)
+`frontend/admin-dashboard` (Angular 22 + Material) nginx ile sunulur (`:4200`) ve `/api/`'yi gateway'e aynı origin üzerinden vekil eder; token bellekte, sıkı CSP,
+izne dayalı arayüz yalnızca UX'tir (yetki backend'de) — [ADR-017](../adr/017-angular-admin-dashboard.md), [runbook](../runbooks/frontend.md).
+
+## Tamamlanan (Milestone 0–8)
 - Identity & Notifications (Milestone 6): `identity-service` (kullanıcı/rol/izin, JWT + dönen refresh token, kilitleme),
   `shared/security` (doğrulama, izin anotasyonu, uç denetimi), gateway güvenliği + hız sınırı; `notification-service`
   ([ADR-014](../adr/014-notification-delivery-pipeline.md)): Kafka → bildirim tablosu → RabbitMQ (yayın onaylı) → idempotent worker →

@@ -1,0 +1,111 @@
+<app-page-header title="Inventory" subtitle="Stock levels, the movement ledger and reservations">
+  @if (auth.can(P.INVENTORY_ADJUST)) {
+    <button mat-flat-button type="button" (click)="adjust()"><mat-icon aria-hidden="true">tune</mat-icon>Adjust stock</button>
+  }
+</app-page-header>
+
+<mat-tab-group animationDuration="0ms" (selectedIndexChange)="onTab($event)">
+  <mat-tab label="Stock">
+    <div class="pad">
+      <form class="toolbar-row" (submit)="$event.preventDefault()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Warehouse</mat-label>
+          <mat-select [formControl]="stockWarehouse"><mat-option value="">All warehouses</mat-option>
+            @for (w of lookup.warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }</mat-select></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Product</mat-label>
+          <mat-select [formControl]="stockProduct"><mat-option value="">All products</mat-option>
+            @for (p of lookup.products(); track p.id) { <mat-option [value]="p.id">{{ p.name }} ({{ p.sku }})</mat-option> }</mat-select></mat-form-field>
+      </form>
+      <app-state [loading]="stockLoading()" [error]="stockError()" [empty]="stock().length === 0" emptyText="No stock records match your filters." (retry)="loadStock()">
+        <div class="table-wrap">
+          <table mat-table [dataSource]="stock()">
+            <ng-container matColumnDef="product"><th mat-header-cell *matHeaderCellDef>Product</th><td mat-cell *matCellDef="let s">{{ lookup.productName(s.productId) }}</td></ng-container>
+            <ng-container matColumnDef="warehouse"><th mat-header-cell *matHeaderCellDef>Warehouse</th><td mat-cell *matCellDef="let s">{{ lookup.warehouseName(s.warehouseId) }}</td></ng-container>
+            <ng-container matColumnDef="onHand"><th mat-header-cell *matHeaderCellDef class="num">On hand</th><td mat-cell *matCellDef="let s" class="num">{{ s.onHandQuantity | number: '1.0-3' }}</td></ng-container>
+            <ng-container matColumnDef="reserved"><th mat-header-cell *matHeaderCellDef class="num">Reserved</th><td mat-cell *matCellDef="let s" class="num">{{ s.reservedQuantity | number: '1.0-3' }}</td></ng-container>
+            <ng-container matColumnDef="available"><th mat-header-cell *matHeaderCellDef class="num">Available</th><td mat-cell *matCellDef="let s" class="num"><strong>{{ s.availableQuantity | number: '1.0-3' }}</strong></td></ng-container>
+            <ng-container matColumnDef="updatedAt"><th mat-header-cell *matHeaderCellDef>Updated</th><td mat-cell *matCellDef="let s">{{ s.updatedAt | date: 'short' }}</td></ng-container>
+            <ng-container matColumnDef="actions"><th mat-header-cell *matHeaderCellDef><span class="sr-only">Actions</span></th>
+              <td mat-cell *matCellDef="let s">
+                @if (auth.can(P.INVENTORY_ADJUST)) {
+                  <button mat-icon-button type="button" (click)="adjust(s)" [attr.aria-label]="'Adjust stock of ' + lookup.productName(s.productId)" matTooltip="Adjust"><mat-icon>tune</mat-icon></button>
+                }
+              </td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="stockColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: stockColumns"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="stockTotal()" [pageIndex]="stockPage()" [pageSize]="stockSize()" [pageSizeOptions]="[10, 20, 50]" (page)="onStockPage($event)" aria-label="Select page of stock records" />
+      </app-state>
+    </div>
+  </mat-tab>
+
+  <mat-tab label="Movements">
+    <div class="pad">
+      <form class="toolbar-row" (submit)="$event.preventDefault()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Warehouse</mat-label>
+          <mat-select [formControl]="moveWarehouse"><mat-option value="">All warehouses</mat-option>
+            @for (w of lookup.warehouses(); track w.id) { <mat-option [value]="w.id">{{ w.name }} ({{ w.code }})</mat-option> }</mat-select></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Product</mat-label>
+          <mat-select [formControl]="moveProduct"><mat-option value="">All products</mat-option>
+            @for (p of lookup.products(); track p.id) { <mat-option [value]="p.id">{{ p.name }} ({{ p.sku }})</mat-option> }</mat-select></mat-form-field>
+      </form>
+      <app-state [loading]="moveLoading()" [error]="moveError()" [empty]="movements().length === 0" emptyText="No movements match your filters." (retry)="loadMovements()">
+        <div class="table-wrap">
+          <table mat-table [dataSource]="movements()">
+            <ng-container matColumnDef="createdAt"><th mat-header-cell *matHeaderCellDef>Time</th><td mat-cell *matCellDef="let m">{{ m.createdAt | date: 'short' }}</td></ng-container>
+            <ng-container matColumnDef="type"><th mat-header-cell *matHeaderCellDef>Type</th><td mat-cell *matCellDef="let m"><span class="type">{{ humanize(m.type) }}</span></td></ng-container>
+            <ng-container matColumnDef="product"><th mat-header-cell *matHeaderCellDef>Product</th><td mat-cell *matCellDef="let m">{{ lookup.productName(m.productId) }}</td></ng-container>
+            <ng-container matColumnDef="warehouse"><th mat-header-cell *matHeaderCellDef>Warehouse</th><td mat-cell *matCellDef="let m">{{ lookup.warehouseName(m.warehouseId) }}</td></ng-container>
+            <ng-container matColumnDef="quantity"><th mat-header-cell *matHeaderCellDef class="num">Quantity</th><td mat-cell *matCellDef="let m" class="num">{{ m.quantity | number: '1.0-3' }}</td></ng-container>
+            <ng-container matColumnDef="onHandDelta"><th mat-header-cell *matHeaderCellDef class="num">On-hand change</th>
+              <td mat-cell *matCellDef="let m" class="num">{{ m.onHandDelta > 0 ? '+' : '' }}{{ m.onHandDelta | number: '1.0-3' }}</td></ng-container>
+            <ng-container matColumnDef="reservedDelta"><th mat-header-cell *matHeaderCellDef class="num">Reserved change</th>
+              <td mat-cell *matCellDef="let m" class="num">{{ m.reservedDelta > 0 ? '+' : '' }}{{ m.reservedDelta | number: '1.0-3' }}</td></ng-container>
+            <ng-container matColumnDef="reason"><th mat-header-cell *matHeaderCellDef>Reason / reference</th>
+              <td mat-cell *matCellDef="let m">
+                {{ m.reason || '' }}
+                @if (m.type === 'RESERVATION' || m.type === 'RELEASE') {
+                  @if (m.referenceId) { <a class="link" [routerLink]="['/orders', m.referenceId]">Order</a> }
+                }
+              </td></ng-container>
+            <tr mat-header-row *matHeaderRowDef="moveColumns"></tr>
+            <tr mat-row *matRowDef="let row; columns: moveColumns"></tr>
+          </table>
+        </div>
+        <mat-paginator [length]="moveTotal()" [pageIndex]="movePage()" [pageSize]="moveSize()" [pageSizeOptions]="[10, 20, 50]" (page)="onMovePage($event)" aria-label="Select page of movements" />
+      </app-state>
+    </div>
+  </mat-tab>
+
+  <mat-tab label="Reservations">
+    <div class="pad">
+      <form class="toolbar-row" (submit)="$event.preventDefault(); findReservations()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="wide"><mat-label>Order ID</mat-label>
+          <input matInput [formControl]="orderId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" />
+          @if (orderId.invalid && orderId.touched) { <mat-error>Enter a valid order ID (UUID)</mat-error> }</mat-form-field>
+        <button mat-flat-button type="submit"><mat-icon aria-hidden="true">search</mat-icon>Find reservations</button>
+      </form>
+      <app-state [loading]="resLoading()" [error]="resError()" [empty]="reservations() !== null && reservations()!.length === 0" emptyText="This order has no reservations." (retry)="findReservations()">
+        @if (reservations(); as list) {
+          <div class="table-wrap">
+            <table mat-table [dataSource]="list">
+              <ng-container matColumnDef="product"><th mat-header-cell *matHeaderCellDef>Product</th><td mat-cell *matCellDef="let r">{{ lookup.productName(r.productId) }}</td></ng-container>
+              <ng-container matColumnDef="warehouse"><th mat-header-cell *matHeaderCellDef>Warehouse</th><td mat-cell *matCellDef="let r">{{ lookup.warehouseName(r.warehouseId) }}</td></ng-container>
+              <ng-container matColumnDef="quantity"><th mat-header-cell *matHeaderCellDef class="num">Quantity</th><td mat-cell *matCellDef="let r" class="num">{{ r.quantity | number: '1.0-3' }}</td></ng-container>
+              <ng-container matColumnDef="status"><th mat-header-cell *matHeaderCellDef>Status</th><td mat-cell *matCellDef="let r"><app-status-chip [status]="r.status" /></td></ng-container>
+              <ng-container matColumnDef="updatedAt"><th mat-header-cell *matHeaderCellDef>Updated</th><td mat-cell *matCellDef="let r">{{ r.updatedAt | date: 'short' }}</td></ng-container>
+              <ng-container matColumnDef="actions"><th mat-header-cell *matHeaderCellDef><span class="sr-only">Actions</span></th>
+                <td mat-cell *matCellDef="let r">
+                  @if (r.status === 'ACTIVE' && auth.can(P.INVENTORY_RESERVE)) {
+                    <button mat-button type="button" (click)="release(r)">Release</button>
+                  }
+                </td></ng-container>
+              <tr mat-header-row *matHeaderRowDef="resColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: resColumns"></tr>
+            </table>
+          </div>
+        }
+      </app-state>
+    </div>
+  </mat-tab>
+</mat-tab-group>

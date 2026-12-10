@@ -20,7 +20,8 @@ docker compose ps               # hepsi healthy olmalı
 
 | Servis | Adres |
 |---|---|
-| Gateway | http://localhost:8080 |
+| Yönetim paneli (Angular) | http://localhost:4200 ([frontend.md](frontend.md)) |
+| Gateway | http://localhost:8080 (`.env` → `GATEWAY_PORT` ile değişir) |
 | Product Swagger UI | http://localhost:8081/swagger-ui.html |
 | Warehouse Swagger UI | http://localhost:8082/swagger-ui.html |
 | Inventory Swagger UI | http://localhost:8083/swagger-ui.html |

@@ -1,0 +1,53 @@
+@use '@angular/material' as mat;
+
+html {
+  height: 100%;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      typography: Roboto,
+      density: -1,
+    )
+  );
+}
+
+body {
+  // Sistem tercihine gore acik/koyu tema
+  color-scheme: light dark;
+  background-color: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+  margin: 0;
+  height: 100%;
+}
+
+// Klavye odagi her zaman gorunur
+:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+
+.snack-error {
+  --mat-snack-bar-container-color: var(--mat-sys-error-container);
+  --mat-snack-bar-supporting-text-color: var(--mat-sys-on-error-container);
+  --mat-snack-bar-button-color: var(--mat-sys-on-error-container);
+}
+
+// Ortak sayfa duzeni parcalari
+.toolbar-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; margin-bottom: 8px; }
+.table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--mat-sys-outline-variant); }
+table.mat-mdc-table { width: 100%; background: transparent; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: var(--mat-sys-on-surface-variant); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.grid-form, .mat-mdc-dialog-content.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; min-width: min(560px, 80vw); }
+.grid-form .span-all { grid-column: 1 / -1; }
+.mat-mdc-dialog-content.grid-form { padding-top: 8px; }
+a.link { color: var(--mat-sys-primary); text-decoration: none; }
+a.link:hover { text-decoration: underline; }
+
+.pad { padding-top: 20px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

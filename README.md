@@ -3,14 +3,15 @@
 Perakende lojistiği için depo, stok, sipariş ve sevkiyat süreçlerini yöneten, event-driven mikroservis mimarili
 portföy projesi. Tüm şirket, mağaza, depo ve ürün verileri kurgusaldır.
 
-> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–7** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications, Search & Reporting).
+> **Durum:** Aktif geliştirme. Tamamlanan: **Milestone 0–8** (temel, Product/Warehouse/Gateway, altyapı, Inventory Core, Messaging Foundation, Order & Saga, Shipment, Identity & Notifications, Search & Reporting, Angular Dashboard).
 > Tam tasarım ve yol haritası: [`SmartLogistics.md`](SmartLogistics.md). Henüz uygulanmayan hiçbir özellik
 > tamamlanmış gibi sunulmaz — aşağıdaki tabloya bakın.
 
 ## Teknoloji
 Java 21 · Spring Boot 4.2 · Spring Cloud Gateway 2026.0 · PostgreSQL 17 · MongoDB 7 · Flyway · Redis · Apache Kafka (KRaft) ·
 Elasticsearch · RabbitMQ · Docker Compose · Testcontainers · springdoc-openapi
-(Planlanan: Angular, Prometheus/Grafana/Jaeger, Kubernetes)
+Angular 22 · Angular Material · nginx
+(Planlanan: Prometheus/Grafana/Jaeger, Kubernetes)
 
 ## Mimari
 ```mermaid
@@ -102,6 +103,12 @@ worker'a gider (retry, DLQ, mock e-posta). Mimari: [ADR-014](docs/adr/014-notifi
 - `GET/POST /api/v1/notifications/subscriptions`, `DELETE /api/v1/notifications/subscriptions/{id}`, `GET /api/v1/notifications/templates`
 - `GET /api/v1/notifications/inbox`, `POST /api/v1/notifications/inbox/{id}/read` (kullanıcının kendi uygulama içi bildirimleri)
 
+## Yönetim paneli (Angular)
+`docker compose up -d --build` sonrası **http://localhost:4200** (giriş: `.env` → `IDENTITY_BOOTSTRAP_ADMIN_EMAIL/PASSWORD`). Dashboard, ürün/depo/mağaza/stok, sipariş (saga takibi), sevkiyat ve kullanıcı yönetimi;
+yetkiye göre değişen menü, onay diyalogları, hata/yükleniyor/boş durumları. Access token bellekte tutulur, panel API'ye aynı origin üzerinden nginx proxy ile gider (CORS yok), sıkı CSP uygulanır
+([ADR-017](docs/adr/017-angular-admin-dashboard.md)). Çalıştırma/test: [`docs/runbooks/frontend.md`](docs/runbooks/frontend.md) (`npm test`, `npm run e2e`).
+Gateway host portu varsayılan 8080'dir; çakışırsa `.env` → `GATEWAY_PORT`.
+
 ## Arama ve raporlar
 Arama indeksleri ve rapor tabloları **türetilmiş veridir**: yalnızca Kafka olaylarından beslenir ve silinirse olaylardan yeniden kurulur
 ([ADR-015](docs/adr/015-search-projection-and-rebuild.md), [ADR-016](docs/adr/016-reporting-read-model.md)). İşletim:
@@ -177,7 +184,7 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 | 5 — Shipment | ✅ |
 | 6 — Identity & Notifications | ✅ |
 | 7 — Search & Reporting | ✅ |
-| 8 — Angular Dashboard | ⏳ sıradaki |
+| 8 — Angular Dashboard | ✅ |
 | 9 — Production Readiness | ⏳ |
 
 ## Bilinen kısıtlar

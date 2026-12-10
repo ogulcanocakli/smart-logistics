@@ -554,13 +554,34 @@ services:
       GATEWAY_CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:4200}
     secrets: [jwt_public_key]
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"   # 8080 baska bir uygulamada doluysa .env -> GATEWAY_PORT
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20
       start_period: 30s
+
+  frontend:
+    # Angular yonetim paneli (nginx): statik SPA + /api -> gateway. Tarayici yalnizca bu origin ile konusur (CORS yok).
+    build:
+      context: ./frontend/admin-dashboard
+      dockerfile: ../../infrastructure/docker/frontend.Dockerfile
+    image: smartlogistics/admin-dashboard:dev
+    restart: unless-stopped
+    depends_on:
+      gateway-service:
+        condition: service_healthy
+    environment:
+      GATEWAY_URL: http://gateway-service:8080
+    ports:
+      - "127.0.0.1:4200:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz | grep -q ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [smartlogistics]
 
 networks:
   smartlogistics:

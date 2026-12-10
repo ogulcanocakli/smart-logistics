@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gateway uzerinden temel akisi dogrular (Blueprint Adim 9).
-# Kullanim: ./scripts/smoke-test.sh [gateway-url]
+# Kullanim: ./scripts/smoke-test.sh [gateway-url]   (panel: SMOKE_FRONTEND_URL, varsayilan http://localhost:4200)
 # Yonetici hesabi: SMOKE_ADMIN_EMAIL / SMOKE_ADMIN_PASSWORD, yoksa .env'deki IDENTITY_BOOTSTRAP_ADMIN_* degerleri.
 set -euo pipefail
 
@@ -23,6 +23,17 @@ json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" | head -1; }
 echo "Smoke test -> $G"
 
 [ "$(status "$G/actuator/health")" = 200 ] && pass "gateway health" || fail "gateway health"
+
+# ---- Yonetim paneli (Milestone 8): nginx saglikli, /api ayni origin uzerinden gateway'e gidiyor, guvenlik basliklari var ----
+F="${SMOKE_FRONTEND_URL:-http://localhost:4200}"
+if [ "$(command curl -s -o /dev/null -w '%{http_code}' "$F/healthz" || true)" = 200 ]; then
+  pass "admin panel health ($F)"
+  [ "$(command curl -s -o /dev/null -w '%{http_code}' "$F/api/v1/products")" = 401 ] && pass "panel /api proxy reaches the gateway (anonymous -> 401)" || fail "panel /api proxy"
+  PANEL_HEADERS="$(command curl -sI "$F/")"
+  grep -qi "^content-security-policy:.*script-src 'self'" <<<"$PANEL_HEADERS" && pass "panel sends a strict Content-Security-Policy" || fail "panel CSP header"
+else
+  echo "  --   admin panel not reachable at $F (skipped; set SMOKE_FRONTEND_URL)"
+fi
 
 # ---- Identity & gateway guvenligi (Milestone 6) ----
 ADMIN_EMAIL="${SMOKE_ADMIN_EMAIL:-$(env_value IDENTITY_BOOTSTRAP_ADMIN_EMAIL)}"

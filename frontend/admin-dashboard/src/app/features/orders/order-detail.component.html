@@ -1,0 +1,74 @@
+<a class="link back" routerLink="/orders"><mat-icon aria-hidden="true">arrow_back</mat-icon>Orders</a>
+<app-state [loading]="loading()" [error]="error()" (retry)="load()">
+  @if (order(); as o) {
+    @if (process(); as p) {
+      <app-page-header [title]="'Order ' + o.orderNumber" [subtitle]="'Placed ' + (o.createdAt | date: 'medium')">
+        <app-status-chip [status]="p.status" />
+        @if (canPrepare()) { <button mat-flat-button type="button" (click)="prepare()" [disabled]="busy()">Start preparation</button> }
+        @if (canReady()) { <button mat-flat-button type="button" (click)="ready()" [disabled]="busy()">Mark ready for shipment</button> }
+        @if (canCancel()) { <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel order</button> }
+      </app-page-header>
+
+      @if (off(); as bad) {
+        <p class="banner" [class.danger]="bad !== 'CANCELLATION_PENDING'" role="status">
+          <mat-icon aria-hidden="true">{{ bad === 'CANCELLATION_PENDING' ? 'hourglass_top' : 'info' }}</mat-icon>
+          @switch (bad) {
+            @case ('CANCELLED') { Cancelled. {{ p.cancellationReason ? 'Reason: ' + p.cancellationReason : '' }} }
+            @case ('FAILED') { Failed. {{ p.failureReason ? 'Reason: ' + humanize(p.failureReason) : '' }} }
+            @default { Cancellation in progress: waiting for the reserved stock to be released. }
+          }
+        </p>
+      }
+
+      <ol class="steps" aria-label="Order progress">
+        @for (s of steps(); track s.status) {
+          <li [class]="'step ' + s.state" [attr.aria-current]="s.state === 'current' ? 'step' : null">
+            <mat-icon aria-hidden="true">{{ s.state === 'done' ? 'check_circle' : s.state === 'current' ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>
+            <span>{{ humanize(s.status) }}</span>
+            <span class="sr-only">{{ s.state === 'done' ? '(completed)' : s.state === 'current' ? '(current)' : '(pending)' }}</span>
+          </li>
+        }
+      </ol>
+
+      <div class="cols">
+        <section>
+          <h2>Details</h2>
+          <dl>
+            <dt>Store</dt><dd>{{ lookup.storeName(o.storeId) }}</dd>
+            <dt>Warehouse</dt><dd>{{ lookup.warehouseName(o.warehouseId) }}</dd>
+            <dt>Shipment</dt><dd>@if (o.shipmentId) { <a class="link" [routerLink]="['/shipments', o.shipmentId]">Open shipment</a> } @else { <span class="muted">Not planned yet</span> }</dd>
+            <dt>Last update</dt><dd>{{ o.updatedAt | date: 'medium' }}</dd>
+            @if (p.saga; as saga) {
+              <dt>Process</dt><dd>{{ humanize(saga.step) }} · {{ humanize(saga.status) }}
+                @if (saga.deadlineAt && !p.terminal) { <small class="muted"> · times out {{ saga.deadlineAt | date: 'mediumTime' }}</small> }</dd>
+            }
+          </dl>
+
+          <h2>Items</h2>
+          <div class="table-wrap">
+            <table mat-table [dataSource]="o.items">
+              <ng-container matColumnDef="product"><th mat-header-cell *matHeaderCellDef>Product</th><td mat-cell *matCellDef="let i">{{ lookup.productName(i.productId) }}</td></ng-container>
+              <ng-container matColumnDef="quantity"><th mat-header-cell *matHeaderCellDef class="num">Quantity</th><td mat-cell *matCellDef="let i" class="num">{{ i.quantity | number: '1.0-3' }}</td></ng-container>
+              <ng-container matColumnDef="unit"><th mat-header-cell *matHeaderCellDef>Unit</th><td mat-cell *matCellDef="let i">{{ i.unit }}</td></ng-container>
+              <tr mat-header-row *matHeaderRowDef="itemColumns"></tr>
+              <tr mat-row *matRowDef="let row; columns: itemColumns"></tr>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2>History</h2>
+          <ol class="history">
+            @for (h of p.history; track $index) {
+              <li>
+                <span class="when">{{ h.at | date: 'short' }}</span>
+                <span>@if (h.from) { {{ humanize(h.from) }} → } <strong>{{ humanize(h.to) }}</strong></span>
+                <small class="muted">by {{ h.actor }}{{ h.reason ? ' · ' + h.reason : '' }}</small>
+              </li>
+            }
+          </ol>
+        </section>
+      </div>
+    }
+  }
+</app-state>

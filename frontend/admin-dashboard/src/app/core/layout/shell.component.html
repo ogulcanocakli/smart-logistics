@@ -1,0 +1,67 @@
+<a class="skip-link" href="#main">Skip to main content</a>
+<mat-sidenav-container class="container">
+  <mat-sidenav
+    #nav
+    [mode]="handset() ? 'over' : 'side'"
+    [opened]="handset() ? navOpen() : true"
+    (closedStart)="navOpen.set(false)"
+  >
+    <div class="brand"><mat-icon aria-hidden="true">hub</mat-icon><span>SmartLogistics</span></div>
+    <nav class="nav" aria-label="Main navigation">
+      @for (item of items(); track item.link) {
+        <a class="nav-link" [routerLink]="item.link" routerLinkActive="active" #rla="routerLinkActive"
+           [attr.aria-current]="rla.isActive ? 'page' : null" (click)="handset() && navOpen.set(false)">
+          <mat-icon aria-hidden="true">{{ item.icon }}</mat-icon>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <mat-toolbar class="topbar">
+      @if (handset()) {
+        <button mat-icon-button type="button" (click)="navOpen.set(!navOpen())" aria-label="Toggle navigation">
+          <mat-icon>menu</mat-icon>
+        </button>
+      }
+      <span class="env" [attr.aria-label]="'Environment: ' + environment">{{ environment }}</span>
+      <span class="spacer"></span>
+
+      @if (canSeeInbox()) {
+        <button mat-icon-button type="button" [matMenuTriggerFor]="bell" (menuOpened)="loadInbox()"
+                [attr.aria-label]="'Notifications, ' + unread() + ' unread'">
+          <mat-icon [matBadge]="unread() || null" matBadgeSize="small" matBadgeColor="warn" aria-hidden="false">notifications</mat-icon>
+        </button>
+        <mat-menu #bell="matMenu" class="bell-menu">
+          @for (n of inbox(); track n.id) {
+            <button mat-menu-item type="button" (click)="markRead(n)" [class.unread]="!n.readAt">
+              <mat-icon aria-hidden="true">{{ n.readAt ? 'drafts' : 'mark_email_unread' }}</mat-icon>
+              <span class="n-text"><strong>{{ n.subject }}</strong><small>{{ n.createdAt | date: 'short' }}</small></span>
+            </button>
+          } @empty {
+            <div class="n-empty">No notifications</div>
+          }
+        </mat-menu>
+      }
+
+      <button mat-button type="button" [matMenuTriggerFor]="account" class="account" aria-label="Account menu">
+        <mat-icon aria-hidden="true">account_circle</mat-icon>
+        <span class="who">{{ auth.profile()?.displayName }}</span>
+      </button>
+      <mat-menu #account="matMenu">
+        <div class="menu-head">
+          <strong>{{ auth.profile()?.displayName }}</strong>
+          <small>{{ auth.profile()?.email }}</small>
+          <small>{{ auth.profile()?.roles?.join(', ') }}</small>
+        </div>
+        <button mat-menu-item type="button" (click)="changePassword()"><mat-icon aria-hidden="true">key</mat-icon>Change password</button>
+        <button mat-menu-item type="button" (click)="signOut()"><mat-icon aria-hidden="true">logout</mat-icon>Sign out</button>
+      </mat-menu>
+    </mat-toolbar>
+
+    <main id="main" tabindex="-1" class="content">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>

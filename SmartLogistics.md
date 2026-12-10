@@ -1520,16 +1520,16 @@ Süreler çalışma temposuna bağlıdır; bu plan bir süre taahhüdü değil, 
 
 ## Milestone 8 — Angular Dashboard
 
-- [ ] Angular uygulaması.
-- [ ] Login ekranı.
-- [ ] Layout ve navigation.
-- [ ] Dashboard.
-- [ ] Product CRUD.
-- [ ] Warehouse CRUD.
-- [ ] Inventory ekranı.
-- [ ] Order ekranı.
-- [ ] Shipment ekranı.
-- [ ] Error / loading / empty states.
+- [x] Angular uygulaması.
+- [x] Login ekranı.
+- [x] Layout ve navigation.
+- [x] Dashboard.
+- [x] Product CRUD.
+- [x] Warehouse CRUD.
+- [x] Inventory ekranı.
+- [x] Order ekranı.
+- [x] Shipment ekranı.
+- [x] Error / loading / empty states.
 
 **Kabul kriteri:** Temel operasyonlar panelden yürütülebilmeli.
 
@@ -1780,16 +1780,16 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Identity ve authorization tamamlandı.
 - [x] Notification kuyruğu tamamlandı.
 - [x] Search ve Reporting tamamlandı.
-- [ ] Angular panel tamamlandı.
+- [x] Angular panel tamamlandı.
 - [ ] CI pipeline tamamlandı.
 - [ ] Observability tamamlandı.
 - [ ] Kubernetes deployment hazırlandı.
 
-**Mevcut durum:** Milestone 0–7 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
-**Aktif milestone:** Milestone 8 — Angular Dashboard.  
-**Sonraki iş:** Elasticsearch, ürün/sipariş/sevkiyat indeksleri, Kafka projection consumer'ları, reporting read model ve dashboard summary API.
+**Mevcut durum:** Milestone 0–8 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Aktif milestone:** Milestone 9 — Production Readiness.  
+**Sonraki iş:** CI pipeline, observability (Prometheus/Grafana/Jaeger), Kubernetes manifest'leri ve üretim sertleştirmesi (TLS, gizli yönetimi).
 
-**Uygulama notları (Milestone 0–6):**
+**Uygulama notları (Milestone 0–8):**
 - Sürümler: Java 21, Spring Boot 4.2.0, Spring Cloud 2026.0.0, Maven 3.9.11 (bkz. ADR-003).
 - Maven kökü `backend/` altındadır: `cd backend && ./mvnw verify`.
 - Tüm servisler ve altyapı repo kökündeki tek `docker-compose.yml` içindedir.
@@ -1840,6 +1840,12 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
   - `stock_movements`: `quantity` pozitif büyüklüktür, yön `on_hand_delta` / `reserved_delta` ile tutulur; ek hareket türleri `RESERVATION`, `RELEASE`; `TRANSFER` henüz yok.
   - `stock_reservations.expires_at` ve süre aşımı işi henüz yok; `outbox_events`/`processed_events` tabloları Milestone 3'te eklenecek.
   - Ek endpoint'ler: `GET /inventory/reservations?orderId=`, `GET /inventory/reservations/{id}`, `POST /inventory/orders/{orderId}/reservations/release` (saga compensation için).
+- Angular panel (Milestone 8): `frontend/admin-dashboard` (Angular 22, Material, Vitest), ADR-017, `docs/runbooks/frontend.md`. Blueprint'ten sapmalar/eklemeler:
+  - Access token yalnızca bellekte, refresh token `sessionStorage`'da (dönen, tek uçuşlu yenileme); panel API'ye aynı origin üzerinden nginx ters vekil ile gider (CORS yok), sıkı CSP (betik `unsafe-inline` yok), yazı/simge fontları kendi barındırılır.
+  - Üretim görüntüsü `nginx-unprivileged`; compose'ta `frontend` servisi `127.0.0.1:4200`. Gateway host portu `GATEWAY_PORT` ile değiştirilebilir (varsayılan 8080; başka bir uygulama 8080'deyse çakışmayı önler).
+  - Ekranlar: giriş, dashboard (raporlama API'si, `dataAsOf`), ürün (+kategori), depo (+lokasyon), mağaza, stok (stok/hareket/rezervasyon, düzeltme), sipariş (saga adımları, geçmiş, iptal/hazırlama), sevkiyat (sevk/takip/teslim), kullanıcı (yönetici). İzne dayalı menü ve rota guard'ları yalnızca UX'tir.
+  - Doğrulama: 55 birim/bileşen testi + `npm run e2e` (Playwright + Chrome, 22 kontrol: tam sipariş → sevkiyat → teslim akışı, mağaza operatörü kısıtları, konsol/CSP hatası yok).
+  - Bilinen sınırlar: arayüz yalnızca İngilizce, bildirim zili 60 sn'de yoklar, seçim kutuları ilk 200 kaydı yükler, TLS/HSTS yok.
 
 ---
 

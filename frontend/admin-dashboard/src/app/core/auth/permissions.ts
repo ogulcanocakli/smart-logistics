@@ -1,0 +1,23 @@
+/** Backend `Permissions` sabitleri (shared/security). */
+export const P = {
+  PRODUCT_READ: 'product:read',
+  PRODUCT_WRITE: 'product:write',
+  WAREHOUSE_READ: 'warehouse:read',
+  WAREHOUSE_WRITE: 'warehouse:write',
+  INVENTORY_READ: 'inventory:read',
+  INVENTORY_ADJUST: 'inventory:adjust',
+  INVENTORY_RESERVE: 'inventory:reserve',
+  STORE_READ: 'store:read',
+  STORE_WRITE: 'store:write',
+  ORDER_READ: 'order:read',
+  ORDER_CREATE: 'order:create',
+  ORDER_CANCEL: 'order:cancel',
+  ORDER_PREPARE: 'order:prepare',
+  SHIPMENT_READ: 'shipment:read',
+  SHIPMENT_DISPATCH: 'shipment:dispatch',
+  SHIPMENT_DELIVER: 'shipment:deliver',
+  SHIPMENT_TRACK: 'shipment:track',
+  USER_MANAGE: 'user:manage',
+  NOTIFICATION_INBOX: 'notification:inbox',
+  REPORT_READ: 'report:read',
+} as const;

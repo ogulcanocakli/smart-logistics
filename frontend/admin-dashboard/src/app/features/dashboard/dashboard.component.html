@@ -1,0 +1,120 @@
+<app-page-header [title]="'Welcome, ' + name" subtitle="Operations overview">
+  @if (canReport) {
+    <button mat-stroked-button type="button" (click)="load()"><mat-icon aria-hidden="true">refresh</mat-icon>Refresh</button>
+  }
+</app-page-header>
+
+@if (!canReport) {
+  <p class="muted">Summary reports are not available for your role. Use the shortcuts below.</p>
+  <div class="tiles">
+    @for (t of tiles; track t.link) {
+      <a class="tile" [routerLink]="t.link"><mat-icon aria-hidden="true">{{ t.icon }}</mat-icon><span>{{ t.label }}</span></a>
+    }
+  </div>
+} @else {
+  <app-state [loading]="loading()" [error]="error()" (retry)="load()">
+    @if (data(); as d) {
+      @if (d.rebuilding) {
+        <p class="banner warn" role="status"><mat-icon aria-hidden="true">sync</mat-icon>The reporting data is being rebuilt; figures may be incomplete for a moment.</p>
+      }
+      <p class="muted asof">
+        @if (d.dataAsOf) { Data as of {{ d.dataAsOf | date: 'medium' }} (updates arrive asynchronously) } @else { No data received yet }
+      </p>
+
+      <section class="kpis" aria-label="Key figures">
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Orders (all time)</span><strong class="value">{{ d.orders.total | number }}</strong>
+          <span class="muted">{{ d.orders.last24Hours.created }} created in the last 24h</span>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Delivered (24h)</span><strong class="value">{{ d.orders.last24Hours.delivered }}</strong>
+          <span class="muted">{{ d.orders.last24Hours.failed }} failed · {{ d.orders.last24Hours.cancelled }} cancelled</span>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Shipments in transit</span><strong class="value">{{ inTransit() }}</strong>
+          <span class="muted">{{ d.shipments.total | number }} shipments in total</span>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Stock available</span><strong class="value">{{ d.stock.available | number: '1.0-0' }}</strong>
+          <span class="muted">{{ d.stock.onHand | number: '1.0-0' }} on hand · {{ d.stock.reserved | number: '1.0-0' }} reserved</span>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Avg. hours to dispatch</span>
+          <strong class="value">{{ d.shipments.avgHoursToDispatch != null ? (d.shipments.avgHoursToDispatch | number: '1.1-1') : '—' }}</strong>
+          <span class="muted">from planning to leaving the warehouse</span>
+        </mat-card-content></mat-card>
+        <mat-card appearance="outlined"><mat-card-content>
+          <span class="label">Avg. hours in transit</span>
+          <strong class="value">{{ d.shipments.avgHoursInTransit != null ? (d.shipments.avgHoursInTransit | number: '1.1-1') : '—' }}</strong>
+          <span class="muted">from dispatch to delivery</span>
+        </mat-card-content></mat-card>
+      </section>
+
+      <div class="cols">
+        <section aria-labelledby="by-status">
+          <h2 id="by-status">Orders by status</h2>
+          @if (statusRows().length === 0) {
+            <p class="muted">No orders yet.</p>
+          }
+          <ul class="bars">
+            @for (r of statusRows(); track r.status) {
+              <li>
+                <span class="bar-label"><app-status-chip [status]="r.status" /></span>
+                <span class="bar" aria-hidden="true"><span class="fill" [style.width.%]="r.width"></span></span>
+                <span class="count">{{ r.count }}</span>
+              </li>
+            }
+          </ul>
+        </section>
+
+        <section aria-labelledby="daily">
+          <h2 id="daily">Orders, last 14 days</h2>
+          <div class="chart" role="img" [attr.aria-label]="'Bar chart of orders created and delivered per day for the last 14 days. See the table below for the numbers.'">
+            @for (day of daily(); track day.day) {
+              <div class="col" [title]="day.day + ': ' + day.created + ' created, ' + day.delivered + ' delivered'">
+                <span class="b created" [style.height.%]="(day.created / maxDaily()) * 100"></span>
+                <span class="b delivered" [style.height.%]="(day.delivered / maxDaily()) * 100"></span>
+                <small>{{ day.day.substring(8) }}</small>
+              </div>
+            }
+          </div>
+          <p class="legend"><span class="swatch created"></span>Created <span class="swatch delivered"></span>Delivered</p>
+          <details>
+            <summary>View as table</summary>
+            <div class="table-wrap">
+              <table class="plain">
+                <thead><tr><th scope="col">Day</th><th scope="col" class="num">Created</th><th scope="col" class="num">Delivered</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Cancelled</th></tr></thead>
+                <tbody>
+                  @for (day of daily(); track day.day) {
+                    <tr><th scope="row">{{ day.day }}</th><td class="num">{{ day.created }}</td><td class="num">{{ day.delivered }}</td><td class="num">{{ day.failed }}</td><td class="num">{{ day.cancelled }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <section aria-labelledby="stock-title">
+        <h2 id="stock-title">Stock by warehouse</h2>
+        @if (stock().length === 0) {
+          <p class="muted">No stock recorded yet.</p>
+        } @else {
+          <div class="table-wrap">
+            <table class="plain">
+              <thead><tr><th scope="col">Warehouse</th><th scope="col">City</th><th scope="col" class="num">SKUs</th><th scope="col" class="num">On hand</th><th scope="col" class="num">Reserved</th><th scope="col" class="num">Available</th></tr></thead>
+              <tbody>
+                @for (row of stock(); track row.warehouseId) {
+                  <tr>
+                    <th scope="row">{{ warehouseLabel(row) }}</th><td>{{ row.city || '—' }}</td><td class="num">{{ row.skuCount }}</td>
+                    <td class="num">{{ row.onHand | number: '1.0-3' }}</td><td class="num">{{ row.reserved | number: '1.0-3' }}</td><td class="num">{{ row.available | number: '1.0-3' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+  </app-state>
+}
