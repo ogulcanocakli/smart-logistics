@@ -187,7 +187,7 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 ## Yol haritası
 | Milestone | Durum |
 |---|---|
-| 0 — Project Foundation | ✅ (GitHub repository ve LICENSE hariç) |
+| 0 — Project Foundation | ✅ |
 | 1 — Local Infrastructure & First Services | ✅ |
 | 2 — Inventory Core | ✅ |
 | 3 — Messaging Foundation (Outbox/Inbox) | ✅ |
@@ -209,3 +209,6 @@ cd backend && ./mvnw verify       # Testcontainers (PostgreSQL, Redis, Kafka): D
 - Depo seçimi istemcidedir (depo eşleştirme yok); sipariş başına tek sevkiyat; teslimat başarısızlığı/iade yok; taşıyıcı/araç simülasyondur.
 - Mesajlaşma at-least-once'tır (exactly-once değil); izleme/metrik ve alarmlar Milestone 9'da.
 - CI pipeline Milestone 9'da eklenecek.
+
+## Lisans
+[MIT](LICENSE) © 2026 Oğulcan Ocaklı

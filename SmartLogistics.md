@@ -1785,7 +1785,7 @@ Yalnızca gerçekten geliştirilen, test edilen ve açıklanabilecek maddeler CV
 - [x] Observability tamamlandı.
 - [x] Kubernetes deployment hazırlandı (statik doğrulama).
 
-**Mevcut durum:** Milestone 0–9 uygulandı ve doğrulandı (GitHub repository oluşturma ve LICENSE seçimi kullanıcıda bekliyor).  
+**Mevcut durum:** Milestone 0–9 uygulandı ve doğrulandı (GitHub deposu açıldı, lisans MIT).  
 **Aktif milestone:** yok (tüm milestone'lar tamamlandı).  
 **Sonraki iş (milestone dışı):** GitHub deposu + ilk CI koşusu, Kubernetes manifest'lerinin canlı kümede denenmesi, JWT anahtar rotasyonu (JWKS), TLS/mesh, Alertmanager, imaj yayın hattı.
 

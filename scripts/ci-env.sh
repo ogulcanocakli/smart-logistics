@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 [ -e .env ] && { echo ".env already exists; not overwriting" >&2; exit 0; }
 while IFS= read -r line; do
   case "$line" in
-    IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=*) printf '%s\n' "IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=Ci-Admin-$(openssl rand -hex 6)A1" ;;
+    # Parola politikasi: >=12 karakter, buyuk/kucuk harf + rakam, e-posta adini ("admin") ICERMEZ.
+    IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=*) printf '%s\n' "IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=Ci-Strong-$(openssl rand -hex 6)-A1" ;;
     *=change-me*) printf '%s\n' "${line%%=*}=ci-$(openssl rand -hex 12)" ;;
     *) printf '%s\n' "$line" ;;
   esac

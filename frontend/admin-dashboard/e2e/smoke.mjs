@@ -269,6 +269,10 @@ await check('users: create a store operator bound to the new store', async () =>
   await field('Initial password').fill(opPass);
   await pick('Roles', /Store operator/);
   await page.keyboard.press('Escape');
+  // "Store" alani yalniz STORE_OPERATOR secilince gorunur. Yavas ortamda (CI) secim tutmayabilir: gorunmediyse bir kez daha sec.
+  const storeBox = page.getByRole('dialog').getByRole('combobox', { name: 'Store' });
+  try { await storeBox.waitFor({ timeout: 8000 }); }
+  catch { await pick('Roles', /Store operator/); await page.keyboard.press('Escape'); await storeBox.waitFor(); }
   await pick('Store', new RegExp(storeCode));
   await dialogSubmit('Create user');
   await expectText(page.getByRole('row'), opMail);

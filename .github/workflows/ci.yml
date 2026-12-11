@@ -28,7 +28,11 @@ jobs:
       # Testcontainers (PostgreSQL, Kafka, RabbitMQ, Redis, MongoDB, Elasticsearch) ubuntu-latest'te Docker ile calisir.
       - name: Verify (compile, tests, packaging)
         working-directory: backend
-        run: ./mvnw -B -ntp verify
+        # --fail-at-end: bir modul dusse de digerleri kosar; tum basarisizliklar tek seferde gorunur
+        run: ./mvnw -B -ntp --fail-at-end verify
+      - name: Summarize failing tests (annotations)
+        if: failure()
+        run: python3 scripts/ci-test-summary.py
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
