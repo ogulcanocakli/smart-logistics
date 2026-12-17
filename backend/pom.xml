@@ -42,7 +42,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <!-- Kafka istemcisinin gecisli sikistirma kutuphaneleri: Trivy HIGH bulgulari (CVE-2026-106451, -108106, -93451) icin
              duzeltilmis surumlere sabitlendi (M9 guvenlik incelemesi). Boot yonetimi bunlari kapsamiyor. -->
         <lz4-java.version>1.11.4</lz4-java.version>
